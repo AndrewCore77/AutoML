@@ -1,0 +1,456 @@
+---
+title: "Coding agents in Kapso: the five pluggable implementers"
+sidebarTitle: "Coding agents"
+description: "Claude Code, Codex, Gemini, OpenHands and OSS Claude Code: the interface they share, how git commits are handled, and how to register an agent of your own."
+keywords: ["coding agents", "Claude Code", "Codex", "CodingAgentFactory", "custom agent"]
+---
+
+A coding agent is what actually writes the code during an experiment. Kapso drives them as subprocesses through a common interface, so the agent is a config choice rather than something the rest of the system knows about. The system is model-agnostic and coding-agent-agnostic: every model Kapso uses is named in the config, and the host that runs a role is one row of its `hosts` table.
+
+## Which agents can I use?
+
+| Agent | Description | Serves | Install |
+|-------|-------------|--------|---------|
+| `claude_code` | Anthropic Claude Code CLI, for complex refactoring and planning | `claude-*` models only; the packaged host runs `claude-opus-5` | `npm install -g @anthropic-ai/claude-code` |
+| `codex` | OpenAI Codex CLI, non-interactive exec with a full-access sandbox | everything but `claude-*`; the packaged host runs `gpt-5.6-sol` | `npm install -g @openai/codex` |
+| `gemini` | Google Gemini SDK, code generation with file parsing | any model it is given, such as `gemini-2.5-flash` | `pip install google-generativeai` |
+| `openhands` | OpenHands agent SDK with a sandboxed execution environment | any, such as `gpt-4.1-mini` | `pip install openhands-ai litellm` |
+| `oss_claude_code` | Claude Code CLI driven by an OSS model over an Anthropic-compatible endpoint | any, such as `glm-5p2` | `npm install -g @anthropic-ai/claude-code` |
+| `vertex_claude_code` | Claude Code CLI driven by a Vertex AI Model Garden open model through a local LiteLLM bridge | any, such as `zai-org/glm-5.2-maas` | `npm install -g @anthropic-ai/claude-code && pip install 'litellm[proxy]>=1.103' google-cloud-aiplatform` |
+| `aider` | Git-centric diff-based editing. Legacy, and needs Python 3.12 or older | any | `pip install "leeroo-kapso[aider]"` |
+
+An agent runs a build's sessions as a host: an entry of the config's `hosts` table naming the model it is asked for and its own settings. The packaged table names `claude_code` with `claude-opus-5` and `codex` with `gpt-5.6-sol`, and `search_strategy.params.host` makes `claude_code` the host every role runs on unless the role names its own `cli`; `kapso build --coding-agent codex` moves the default host for a campaign. A host must be able to serve its model: the preflight refuses `codex` asked for a `claude-*` model before a session runs. See [Configuration](/docs/reference/configuration#hosts).
+
+An agent is only registered if its dependencies import, so `aider` is absent from a default install and `kapso --list-agents` shows six. Run that command to see what is actually available on your machine — it prints each registered agent with its description, install command and the environment variables it reads:
+
+```bash
+kapso --list-agents
+```
+
+## Agent interface
+
+All agents implement `CodingAgentInterface`:
+
+```python
+class CodingAgentInterface(ABC):
+    def initialize(self, workspace: str) -> None:
+        """Initialize for a specific workspace."""
+
+    def generate_code(
+        self,
+        prompt: str,
+        debug_mode: bool = False,
+        timeout_seconds: Optional[float] = None,
+    ) -> CodingResult:
+        """Generate or modify code; timeout_seconds is the budget deadline."""
+
+    def cleanup(self) -> None:
+        """Clean up resources."""
+
+    def get_cumulative_cost(self) -> float:
+        """Return total cost accumulated."""
+
+    def supports_native_git(self) -> bool:
+        """Return True if agent handles its own commits."""
+```
+
+## How do I build an agent directly?
+
+Most of the time the config picks the agent. To construct one yourself:
+
+```python
+from kapso.execution.coding_agents.factory import CodingAgentFactory
+
+config = CodingAgentFactory.build_config(
+    agent_type="claude_code",
+    model="claude-opus-5",
+)
+
+agent = CodingAgentFactory.create(config)
+agent.initialize("/path/to/workspace")
+
+result = agent.generate_code("Implement a sorting algorithm")
+print(f"Files changed: {result.files_changed}")
+print(f"Cost: ${result.cost:.4f}")
+```
+
+`CodingAgentFactory.list_available()` returns the registered agent names.
+
+## Claude Code
+
+Anthropic's CLI, the packaged default host. Best on complex refactoring and planning, with MCP tool support.
+
+```bash
+npm install -g @anthropic-ai/claude-code
+```
+
+```yaml
+hosts:
+  claude_code:
+    model: claude-opus-5
+    auth_mode: oauth
+```
+
+### How do I authenticate Claude Code?
+
+`auth_mode` accepts four values:
+
+| Mode | Credential source | Behavior |
+|------|-------------------|----------|
+| `oauth` | `claude auth login`, or `CLAUDE_CODE_OAUTH_TOKEN` | Uses the current user's Claude CLI subscription login |
+| `api_key` | `ANTHROPIC_API_KEY` | Requires direct Anthropic API credentials |
+| `auto` | Either of the above | Takes whichever is present; never Bedrock |
+| `bedrock` | `AWS_BEARER_TOKEN_BEDROCK`, or `AWS_ACCESS_KEY_ID` with `AWS_SECRET_ACCESS_KEY`, or `AWS_PROFILE` | Runs Claude Code against Amazon Bedrock in the region the host's `aws_region` names |
+
+The packaged host sets `oauth`, and the low-level adapter defaults to `auto`. For a non-interactive environment set `CLAUDE_CODE_OAUTH_TOKEN` in `.env`.
+
+An explicit mode removes higher-precedence credentials from the Claude subprocess environment, so `oauth` ignores an inherited `ANTHROPIC_API_KEY`, and `bedrock` drops every Anthropic credential so the CLI cannot bill the wrong provider. The parent process environment is never modified.
+
+Bedrock happens only when a config names it. `auto` never resolves to Bedrock, even with AWS credentials in the environment, so an existing campaign never changes provider, cost or model naming behind your back. Two things change together with the mode: `aws_region` is required and read from the config, never from `AWS_REGION`, and models are named by Bedrock inference profile id (`us.anthropic.claude-haiku-4-5-20251001-v1:0`) rather than by the aliases the other modes take. A missing region or missing credentials fails when the agent is constructed, with the fix in the message.
+
+```yaml
+hosts:
+  claude_code:
+    model: us.anthropic.claude-haiku-4-5-20251001-v1:0
+    auth_mode: bedrock
+    aws_region: us-east-1
+```
+
+## Codex
+
+OpenAI's CLI, run non-interactively with a full-access sandbox. This is what [`inference`](/docs/reference/configuration#inference) uses for research, judging and utility calls.
+
+```bash
+npm install -g @openai/codex
+codex login
+```
+
+```yaml
+hosts:
+  codex:
+    model: gpt-5.6-sol
+    effort: xhigh
+```
+
+Set `CODEX_API_KEY` in `.env` instead of logging in for a non-interactive environment.
+
+## Gemini
+
+Google's SDK, via `pip install google-generativeai`. Fast and cost-effective for iterative refinement.
+
+```yaml
+hosts:
+  gemini:
+    model: gemini-2.5-flash
+```
+
+Set `GOOGLE_API_KEY` in `.env`.
+
+## OpenHands
+
+Sandboxed, Docker-backed execution with full system access inside the sandbox.
+
+<Warning>
+  OpenHands conflicts with the `aider` extra on `litellm`, `openai` and `cffi`. Install it in a separate environment, never alongside `leeroo-kapso[aider]`.
+</Warning>
+
+```bash
+conda create -n openhands_env python=3.12
+conda activate openhands_env
+pip install openhands-ai litellm
+```
+
+```yaml
+hosts:
+  openhands:
+    model: gpt-4.1-mini
+```
+
+## OSS Claude Code
+
+The Claude Code CLI pointed at an open-source model over an Anthropic-compatible endpoint, such as GLM on Fireworks. Same CLI, different backend.
+
+```yaml
+hosts:
+  oss_claude_code:
+    model: accounts/fireworks/models/glm-5p2
+    base_url: https://<the endpoint>      # the Anthropic-compatible endpoint
+    auth_token_env: FIREWORKS_API_KEY    # the variable holding its key, read from .env
+```
+
+## Vertex AI Claude Code
+
+The Claude Code CLI driven by an open model that Vertex AI Model Garden serves as a managed API, such as GLM 5.2. Vertex speaks the OpenAI protocol and authenticates with Google credentials, neither of which the CLI understands, so the adapter starts a local [LiteLLM](https://docs.litellm.ai/docs/simple_proxy) proxy on an ephemeral port: the CLI talks Anthropic to the proxy, the proxy talks Vertex to Google. One proxy serves every session of the process and stops with it. The proxy port is guarded by a random key minted per process, and the CLI's first-party credentials, update checks and telemetry are kept away from it.
+
+```yaml
+hosts:
+  vertex_claude_code:
+    model: zai-org/glm-5.2-maas
+    vertex_project: my-gcp-project      # the project billed for the model
+    vertex_location: global             # where Vertex serves the open models
+    bridge_startup_timeout: 60          # seconds to wait for the proxy
+    effort: high                        # the model's reasoning effort; omit for its default
+```
+
+Setup, besides the CLI: `pip install 'litellm[proxy]>=1.103' google-cloud-aiplatform` in a venv of its own whose `bin` is on PATH (the proxy and the Vertex SDK its route imports; older LiteLLM releases do not know the Model Garden open models, and Kapso's own environment pins an older LiteLLM for its utility calls) and a Google credential that google-auth can find: `gcloud auth application-default login` on a workstation, or the service account of a Compute Engine machine (with the Vertex AI User role). The proxy reads the credential; Kapso never does. A bridge counts as up only after one one-token request has reached the model and come back, so a missing credential, a wrong project or an unknown model fails at start with Vertex's reason, not mid-session. The same block works for the learning sessions: set `learner.ingestor.cli` and `learner.merger.cli` to `vertex_claude_code` with the model and `agent_specific` beside them. `kapso doctor` checks the proxy binary, the credential file and the project before a run starts.
+
+The manifest also sets `CLAUDE_CODE_MAX_OUTPUT_TOKENS=64000` in the CLI's environment (set-if-absent, through `env_defaults`): open models write big files in one turn and the CLI's default 32k cap aborts the session; override it in `search_strategy.params.session_env_defaults` if your model's limit differs.
+
+`effort` means the same thing here as for the other agents, the session's reasoning effort, but it is applied differently: the CLI's `--effort` flag is an Anthropic-only request field that the proxy would drop, so the adapter sets the value as the open model's `reasoning_effort` on the proxy, for every request of the session. Vertex accepts `minimal`, `low`, `medium`, `high` and `max` for GLM 5.2 and rejects anything else; `xhigh`, the shipped default, is sent as `max`, which is how Z.ai defines it. Omitting the key leaves the model's own default (`max` for GLM 5.2); other open models take their own values. The learner's `effort` reaches the model the same way when the learner runs on this agent.
+
+## OpenAI-compatible API
+
+`openai_compatible` is an explicit, opt-in adapter for
+[Chat Completions](https://platform.openai.com/docs/api-reference/chat/create)
+endpoints, including compatible hosted providers and local servers. It uses
+the existing `openai` dependency and does not require a CLI login itself.
+Provider and model support for individual request fields varies.
+
+### Text-only inference
+
+Configure a role whose entire context is supplied in its prompt, such as
+knowledge-search reranking. Put this role override under `inference` in your
+override file; everything the file does not name keeps the packaged value:
+
+```yaml
+inference:
+  roles:
+    kg_rerank:
+      cli: openai_compatible
+      model: deepseek-flash
+      timeout_seconds: 900
+      agent_specific:
+        base_url: https://api.deepseek.com
+        api_key_env: DEEPSEEK_API_KEY
+        max_output_tokens: 8192
+        temperature: 0.1
+```
+
+Load it with `Kapso(config="kapso-config.yaml")` or
+`kapso build --config kapso-config.yaml --goal "..."`.
+`kapso experience add --research ... --config ...` also accepts a config
+path, but its `research` role must use a web-capable agent. Plain Chat
+Completions supplies no web search here; attempting that route fails
+explicitly before an API request.
+
+Inference returns text without interpreting it as file edits. Nested
+`agent_specific` settings inherit from `inference.default` and can be
+partially overridden per role. Setting the default to `openai_compatible`
+does not replace the build's ideation or implementation sessions: those run
+on the hosts their roles name. Keep roles that
+need filesystem or web tools on a capable agent.
+
+### Endpoint and request settings
+
+`base_url` comes only from config. Its default, the official OpenAI endpoint,
+is defined in `agents.yaml`; shell variables cannot override it. Use HTTPS:
+HTTP is accepted only for loopback hosts (`localhost`, `127.0.0.0/8`, or `::1`).
+The KG graph-search embeddings client likewise uses a config-only endpoint;
+set `knowledge_search.params.embedding_base_url` in your config when
+embeddings need a different provider. That endpoint must support the
+configured embedding model.
+
+`api_key_env` defaults to `OPENAI_API_KEY`. For an unauthenticated local
+server, set `base_url: http://localhost:8000/v1` and
+`allow_missing_api_key: true`. Preflight prints the configured endpoint beside
+the key it checks. `doctor --models` currently
+live-probes CLI models only; it does not verify this endpoint's model access.
+
+`max_output_tokens` is sent as `max_tokens` by default. For models requiring
+`max_completion_tokens`, set it in `request_options`; it replaces
+`max_tokens`. Set `temperature: null` to omit sampling temperature:
+
+```yaml
+agent_specific:
+  temperature: null
+  request_options:
+    max_completion_tokens: 8192
+    reasoning_effort: low
+```
+
+Additional supported request fields can be passed through `request_options`.
+Session-controlled fields (`model`, `messages`, `timeout`), streaming,
+multiple choices, tools, and `extra_body` cannot be overridden there.
+The adapter uses a 600-second request timeout by default, configurable via
+`agent_specific.timeout`; a per-call `timeout_seconds` takes precedence.
+SDK retries are disabled so a failed request does not silently multiply this
+request timeout. Token usage is returned in metadata; monetary cost tracking
+is unavailable, so do not rely on Kapso's cost budget to cap provider charges.
+
+The adapter is registered for `CliInference` with `inference_only: true` in
+`agents.yaml`. It is excluded from both `build -a` and
+`deploy --coding-agent` choices. It cannot read or write workspace files,
+execute commands, use tools, or verify evaluation results; all context must
+be supplied in the prompt. Provider and transport errors propagate; empty,
+incomplete, or tool-call responses return a failed result.
+
+## CodingResult
+
+All agents return a standardized result:
+
+```python
+@dataclass
+class CodingResult:
+    success: bool           # Whether generation succeeded
+    output: str             # Agent's response text
+    files_changed: List[str]  # Modified files
+    error: Optional[str]    # Error message if failed
+    cost: float             # Cost in dollars
+    commit_message: Optional[str]  # Agent-generated message
+    metadata: Dict[str, Any]  # Agent-specific data
+```
+
+## What must an agent return?
+
+When used with `kapso.build()`, the coding agent must end its response with XML tags:
+
+```xml
+<code_changes_summary>Brief description of changes made</code_changes_summary>
+<evaluation_script_path>kapso_evaluation/evaluate.py</evaluation_script_path>
+<evaluation_output>Full output from running evaluation</evaluation_output>
+<score>0.92</score>
+<technical_difficulties>Anything that blocked or degraded the work</technical_difficulties>
+```
+
+The search strategy extracts these tags (`score` becomes a float; `null` or an empty value becomes `None`) and hands them to the feedback generator to validate the evaluation and decide whether to continue. There is no fallback format: output without the tags is a warning and an empty result.
+
+An implementation session may also end without the tags by calling the `request_from_user` tool when the session needs something only a person can provide. Kapso later resumes that very session with your reply, through `claude -p --resume` for Claude Code and `codex exec resume` for Codex, which is why implementation sessions are launched with a session id (`--session-id` on Claude Code, `--json` on Codex to capture the thread id). See the [inbox](/docs/build/inbox).
+
+### Example agent output
+
+```text
+I've implemented the random forest classifier. Here's what I did:
+
+1. Created main.py with the classifier implementation
+2. Added data loading and preprocessing
+3. Created kapso_evaluation/evaluate.py to test accuracy
+
+<code_changes_summary>Implemented random forest classifier with
+GridSearchCV for hyperparameter tuning. Added cross-validation and
+accuracy reporting.</code_changes_summary>
+<evaluation_script_path>kapso_evaluation/evaluate.py</evaluation_script_path>
+<evaluation_output>Loading data...
+Training model...
+Accuracy: 0.92</evaluation_output>
+<score>0.92</score>
+<technical_difficulties>none</technical_difficulties>
+```
+
+## How does the feedback generator use an agent?
+
+Coding agents also power the feedback generator. The default feedback generator uses `claude_code`, but any agent can be used:
+
+```python
+from kapso.execution.search_strategies.generic.feedback_generator.feedback_generator import (
+    FeedbackGenerator,
+)
+from kapso.execution.coding_agents.factory import CodingAgentFactory
+
+# Use gemini for feedback generation
+config = CodingAgentFactory.build_config(
+    agent_type="gemini",
+    model="gemini-2.0-flash",
+)
+
+feedback_gen = FeedbackGenerator(coding_agent_config=config)
+```
+
+## CodingAgentConfig
+
+Configuration passed to agents:
+
+```python
+@dataclass
+class CodingAgentConfig:
+    agent_type: str         # "claude_code", "codex", etc.
+    model: str              # Primary model
+    debug_model: str        # Model for debugging
+    workspace: str = ""     # Working directory
+    use_git: bool = True    # Git integration
+    agent_specific: Dict[str, Any] = field(default_factory=dict)
+```
+
+## How do I add my own agent?
+
+```python
+from kapso.execution.coding_agents.base import CodingAgentInterface, CodingResult
+from kapso.execution.coding_agents.factory import CodingAgentFactory
+
+class MyCustomAgent(CodingAgentInterface):
+    def initialize(self, workspace: str) -> None:
+        self.workspace = workspace
+        # Setup agent
+
+    def generate_code(self, prompt: str, debug_mode: bool = False) -> CodingResult:
+        # Generate code
+        model = self.config.debug_model if debug_mode else self.config.model
+
+        # Call your API
+        response = my_api.generate(prompt, model=model)
+
+        # Track cost
+        self._cumulative_cost += response.cost
+
+        return CodingResult(
+            success=True,
+            output=response.text,
+            files_changed=response.files,
+            cost=response.cost,
+        )
+
+    def cleanup(self) -> None:
+        # Clean up resources
+        pass
+
+    def supports_native_git(self) -> bool:
+        return False  # Let ExperimentSession handle commits
+
+
+CodingAgentFactory.register("my_custom_agent", MyCustomAgent)
+```
+
+Registration is a classmethod call, not a decorator. Agents declared in `agents.yaml` are registered on module import; `register()` is how you add one at runtime.
+
+## How is Git handled?
+
+Two ways, and the agent declares which by returning from `supports_native_git()`:
+
+| Returns | Meaning |
+|---------|---------|
+| `True` | The agent commits its own changes |
+| `False` | `ExperimentSession` commits after generation |
+
+```python
+def supports_native_git(self) -> bool:
+    return False  # let ExperimentSession handle commits
+```
+
+Every shipped agent returns `False` except `aider`, which auto-commits.
+
+## What capabilities does an agent report?
+
+```python
+def get_capabilities(self) -> Dict[str, bool]:
+    return {
+        "native_git": self.supports_native_git(),
+        "sandbox": False,
+        "planning_mode": False,
+        "cost_tracking": True,
+        "streaming": False,
+    }
+```
+
+## Related
+
+<CardGroup cols={2}>
+  <Card title="Configuration" icon="gear" href="/docs/reference/configuration#hosts">
+    The coding_agent block, and auth_mode
+  </Card>
+  <Card title="Experiment lifecycle" icon="rotate" href="/docs/evolve/experiment-lifecycle">
+    Where the agent sits in one experiment
+  </Card>
+</CardGroup>
+
+Related pages: [Configuration](/docs/reference/configuration#hosts) · [Experiment lifecycle](/docs/evolve/experiment-lifecycle) · [Orchestrator](/docs/evolve/orchestrator)
+
+Kapso is an open-source engine by [Leeroo](https://leeroo.com) that runs experiments toward an objective, deploys the best solution and learns from every run. Source code: [github.com/Leeroo-AI/kapso](https://github.com/Leeroo-AI/kapso) · Install: `pip install leeroo-kapso` · Every page as plain text: [llms.txt](https://docs.leeroo.com/llms.txt).

@@ -1,0 +1,250 @@
+"""RelBench campaign pipeline — pass tasks one by one into Kapso.
+
+You specify only: hour limit per task and hardware. Everything else (queue
+order, per-task caps, regime gates, recording) is derived from the repo's own
+data files.
+
+    PYTHONPATH=src:. python -m benchmarks.relbench.campaign \
+        --hours-per-task 10 --hardware gpu [--dry-run]
+
+Per task: select (queue ∩ hardware ∩ not-done ∩ not regime-gated) → run the
+runner with the time budget → print the verdict. A campaign is budget-bound:
+there is no score target and no early stop (the judge's stop vote is advisory
+in the benchmark's override file); the runner's final report is the verdict.
+Git commits stay with the operator.
+
+The ROI/CPU queues live here as data.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+import yaml
+
+from kapso.core.config import load_config, read_yaml
+from kapso.kapso import DEFAULT_CONFIG_PATH
+from kapso.learning.harvest import harvest_campaign
+from kapso.learning.trajectory_store import TrajectoryStore
+
+BENCH_DIR = Path(__file__).parent
+CONFIG_PATH = BENCH_DIR / "config.yaml"
+REPO_ROOT = BENCH_DIR.parents[1]
+
+# ROI-sorted flat queue: expected claim value x win probability / compute cost.
+# Tier S = tiny DBs; A = medium; B = 8h-tier; C = outlier/saturated (match only).
+# rel-mimic/patient-iculengthofstay is excluded (credentialed PhysioNet access).
+ROI_QUEUE = [
+    # --- Tier S ---
+    "rel-event/user-attendance", "rel-f1/driver-circuit-compete",
+    "rel-f1/results-position", "rel-f1/qualifying-position",
+    "rel-f1/driver-position", "rel-event/event_interest-interested",
+    "rel-event/event_interest-not_interested", "rel-event/users-birthyear",
+    "rel-event/user-repeat", "rel-event/user-ignore", "rel-f1/driver-dnf",
+    # --- Tier A ---
+    "rel-salt/sales-group", "rel-salt/sales-payterms", "rel-salt/sales-shipcond",
+    "rel-salt/sales-incoterms", "rel-salt/item-incoterms",
+    "rel-trial/studies-enrollment", "rel-trial/studies-has_dmc",
+    "rel-avito/searchinfo-isuserloggedon", "rel-avito/searchstream-click",
+    "rel-trial/study-adverse", "rel-avito/ad-ctr", "rel-trial/study-outcome",
+    "rel-trial/condition-sponsor-run", "rel-avito/user-ad-visit",
+    "rel-avito/user-clicks", "rel-trial/site-success", "rel-trial/site-sponsor-run",
+    "rel-ratebeer/user-count", "rel-arxiv/author-publication",
+    "rel-ratebeer/beer-churn", "rel-ratebeer/brewer-dormant",
+    "rel-arxiv/paper-citation", "rel-ratebeer/user-churn",
+    "rel-ratebeer/beer_ratings-total_score", "rel-ratebeer/user-beer-liked",
+    "rel-ratebeer/user-place-liked", "rel-ratebeer/user-beer-favorite",
+    "rel-arxiv/author-category", "rel-arxiv/paper-paper-cocitation",
+    "rel-trial/eligibilities-adult", "rel-trial/eligibilities-child",
+    # --- Tier B ---
+    "rel-stack/badges-class", "rel-hm/transactions-price",
+    "rel-amazon/review-rating", "rel-hm/user-churn", "rel-hm/item-sales",
+    "rel-hm/user-item-purchase", "rel-stack/user-engagement",
+    "rel-stack/user-badge", "rel-stack/post-votes", "rel-stack/user-post-comment",
+    "rel-stack/post-post-related", "rel-amazon/user-churn",
+    "rel-amazon/item-churn", "rel-amazon/user-ltv", "rel-amazon/item-ltv",
+    "rel-amazon/user-item-purchase", "rel-amazon/user-item-rate",
+    "rel-amazon/user-item-review",
+    # --- Tier C ---
+    "rel-avito/user-visits", "rel-f1/driver-top3", "rel-salt/item-plant",
+    "rel-salt/item-shippoint", "rel-salt/sales-office",
+]
+
+# ROI order restricted to datasets safe on a CPU-only ~32 GB box (db.zip sizes
+# measured 2026-07-14; excludes rel-stack/rel-ratebeer/rel-amazon/rel-hm).
+CPU_SAFE_DATASETS = {"rel-f1", "rel-salt", "rel-event", "rel-arxiv", "rel-avito", "rel-trial"}
+CPU_LOCAL_QUEUE = [t for t in ROI_QUEUE if t.split("/")[0] in CPU_SAFE_DATASETS]
+
+
+PROTOCOL_SENSITIVE_TASKS = {
+    "rel-f1/driver-position",
+    "rel-f1/driver-dnf",
+    "rel-f1/driver-top3",
+}
+
+# Rolling harness verified per task (campaign gate opens only for these):
+# driver-position — full acceptance 2026-07-29: reference B-rolling through the
+#   real grader+cascade scored test MAE 2.6516 (band 2.653±0.015; bar 2.731);
+# driver-dnf / driver-top3 — cascade invariants verified same day: every test
+#   snapshot leak-clean, snapshot-relabeled train == official labels exactly.
+ROLLING_VERIFIED = set(PROTOCOL_SENSITIVE_TASKS)
+
+
+def work_root() -> Path:
+    """The runner's archive root, from its override file's `benchmark:` block."""
+    return REPO_ROOT / read_yaml(str(CONFIG_PATH))["benchmark"]["work_root"]
+
+
+def select_tasks(queue: list, hardware: str, root: Path,
+                 allow_sensitive: bool, explicit: list | None) -> list:
+    blocked = PROTOCOL_SENSITIVE_TASKS - ROLLING_VERIFIED
+    chosen = []
+    pool = explicit if explicit else queue
+    for task_id in pool:
+        ds, task = task_id.split("/")
+        if hardware == "cpu" and ds not in CPU_SAFE_DATASETS:
+            print(f"  skip {task_id}: needs GPU-tier hardware")
+            continue
+        if task_id in blocked and not allow_sensitive:
+            print(f"  skip {task_id}: ⚠ rolling harness not yet verified for this task "
+                  f"(EVALUATION_PROTOCOL.md); pass --allow-regime-sensitive to override")
+            continue
+        if (root / f"{ds}--{task}" / "final_report.json").exists():
+            print(f"  skip {task_id}: already done (final_report.json exists)")
+            continue
+        chosen.append(task_id)
+    return chosen
+
+
+def _harvest_trajectory(ds: str, task: str, lane, workspace: str, log_path: Path) -> str:
+    """Save the finished campaign into the trajectory store (P1.G).
+
+    save_trajectory is the harvest step and the evolve->learn bridge (design
+    §3.4): work dir minus the shared cache (model caches are not evidence),
+    the campaign log, the workspace .kapso artifacts, and the living
+    documents copied to the bundle root per the strict-contract layout. A
+    contract violation raises after the verdict has landed — loud, and the
+    campaign result itself is untouched.
+    """
+    config = load_config(DEFAULT_CONFIG_PATH)
+    if not config["learning"]["harvest"]["enabled"]:
+        return "harvest-disabled"
+    work_dir = work_root() / f"{ds}--{task}"
+    shared_cache = work_dir / "shared_cache"
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
+    trajectory_id = f"{ds}--{task}/{stamp}_{lane or 'local'}"
+    kapso_commit = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, capture_output=True,
+        text=True, check=True,
+    ).stdout.strip()
+    living = {"features_history.md": str(shared_cache / "features_history.md")}
+    for optional in ("table_information.md", "artifacts.json"):
+        if (shared_cache / optional).is_file():
+            living[optional] = str(shared_cache / optional)
+    # Serving stamp (§5.3): the launcher wrote the record with the sources
+    # it served; the harvest carries them into the manifest and the
+    # campaign meta — sessions never stamp anything.
+    experience = None
+    serving_record = work_dir / ".kapso" / "serving" / "serving-record.yaml"
+    if serving_record.is_file():
+        experience = yaml.safe_load(serving_record.read_text())["sources"]
+        meta_path = work_dir / "campaign_meta.json"
+        if meta_path.is_file():
+            meta = json.loads(meta_path.read_text())
+            meta["experience"] = experience
+            meta_path.write_text(json.dumps(meta, indent=1))
+    return harvest_campaign(
+        TrajectoryStore.from_config(config),
+        trajectory_id,
+        work_dir=str(work_dir),
+        campaign_log=str(log_path),
+        workspace_dir=str(REPO_ROOT / workspace),
+        living_documents=living,
+        work_dir_exclude=("shared_cache",),
+        kapso_commit=kapso_commit,
+        experience=experience,
+    )
+
+
+def run_one(task_id: str, args) -> dict:
+    ds, task = task_id.split("/")
+    workspace = f"tmp/search_strategy_workspace/{uuid.uuid4()}"
+    log_path = REPO_ROOT / "tmp" / f"campaign_{ds}--{task}.log"
+    cmd = [
+        sys.executable, "-m", "benchmarks.relbench.runner",
+        "-s", ds, "-t", task, "-i", str(args.iterations),
+        "--workspace", workspace,
+        "--time-budget-hours", str(args.hours_per_task),
+    ]
+    print(f"\n{'=' * 70}\nCAMPAIGN TASK: {task_id}\n"
+          f"  budget-bound | {args.hours_per_task}h | log {log_path}\n{'=' * 70}")
+    if args.dry_run:
+        print(f"  DRY RUN: {' '.join(cmd)}")
+        return {"task": task_id, "status": "dry-run"}
+    # Record what actually runs (surfaces in RESULTS.md HW/Cap columns); the
+    # trace-archive URI is added post-hoc by the harvest step as
+    # artifact_archive.json in the same directory.
+    task_root = work_root() / f"{ds}--{task}"
+    task_root.mkdir(parents=True, exist_ok=True)
+    (task_root / "campaign_meta.json").write_text(json.dumps({
+        "hardware": args.hardware_desc or args.hardware,
+        "cap_hours": args.hours_per_task,
+        "lane": args.lane,
+        "workspace": workspace,
+    }, indent=1))
+    with open(log_path, "w") as log:
+        proc = subprocess.run(cmd, cwd=REPO_ROOT, stdout=log, stderr=subprocess.STDOUT)
+    report_path = task_root / "final_report.json"
+    verdict = {"task": task_id, "exit": proc.returncode, "status": "failed"}
+    if report_path.exists():
+        report = json.loads(report_path.read_text())
+        verdict.update({
+            "status": "no-candidate" if report.get("error") else "done",
+            "val": report.get("val_metrics"), "test": report.get("test_metrics"),
+        })
+    if verdict["status"] == "done":
+        verdict["trajectory_id"] = _harvest_trajectory(ds, task, args.lane, workspace, log_path)
+    print(f"  VERDICT: {json.dumps(verdict, default=str)}")
+    return verdict
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--hours-per-task", type=float, required=True)
+    parser.add_argument("--hardware", type=str, choices=["cpu", "gpu"], required=True)
+    parser.add_argument("--tasks", type=str, default=None,
+                        help="comma-separated task ids; default = ROI queue")
+    parser.add_argument("--limit", type=int, default=None, help="max tasks this invocation")
+    parser.add_argument("--iterations", type=int, default=100)
+    parser.add_argument("--allow-regime-sensitive", action="store_true")
+    parser.add_argument("--lane", type=str, default=None,
+                        help="label for this campaign lane (e.g. lane-a); recorded in campaign_meta")
+    parser.add_argument("--hardware-desc", type=str, default=None,
+                        help="human hardware description recorded in RESULTS.md (e.g. 4xA100)")
+    parser.add_argument("--dry-run", action="store_true")
+    args = parser.parse_args()
+
+    explicit = args.tasks.split(",") if args.tasks else None
+    queue = ROI_QUEUE if args.hardware == "gpu" else CPU_LOCAL_QUEUE
+    tasks = select_tasks(queue, args.hardware, work_root(), args.allow_regime_sensitive, explicit)
+    if args.limit:
+        tasks = tasks[: args.limit]
+    print(f"\nCampaign: {len(tasks)} task(s) | {args.hours_per_task}h each | hardware={args.hardware}")
+
+    results = [run_one(task_id, args) for task_id in tasks]
+    print(f"\n{'=' * 70}\nCAMPAIGN SUMMARY\n{'=' * 70}")
+    for r in results:
+        print(f"  {r['task']}: {r['status']}")
+    if any(r["status"] == "failed" for r in results):
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

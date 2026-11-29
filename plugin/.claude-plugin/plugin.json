@@ -1,0 +1,14 @@
+{
+  "name": "kapso",
+  "version": "0.9.6",
+  "description": "Run Kapso, the engine that runs experiments, deploys the best solution and learns from every run, from this session: set up, state the objective with its evaluation, launch and follow the experiments, review and deploy the winner, learn from the run, author a harness for your domain.",
+  "author": {
+    "name": "Leeroo",
+    "url": "https://leeroo.com"
+  },
+  "homepage": "https://docs.leeroo.com/docs/coding-agent-skills",
+  "repository": "https://github.com/Leeroo-AI/kapso",
+  "license": "MIT",
+  "keywords": ["kapso", "experiments", "optimization", "evaluation", "harness", "deploy", "machine learning"],
+  "mcpServers": "./hosts/claude/mcp.json"
+}

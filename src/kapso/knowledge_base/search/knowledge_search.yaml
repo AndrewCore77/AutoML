@@ -1,0 +1,137 @@
+# Knowledge Search Configuration
+#
+# Default configurations for all registered knowledge search backends.
+# Each backend has presets that can be referenced by benchmarks.
+
+# Default search backend when none specified
+default_search: "kg_llm_navigation"
+
+# Search backend configurations
+searches:
+  # =========================================================================
+  # KG LLM Navigation Search (Neo4j + LLM-guided navigation)
+  # =========================================================================
+  kg_llm_navigation:
+    description: "Neo4j Knowledge Graph with LLM-guided navigation"
+    
+    presets:
+      # Default preset - balanced exploration
+      DEFAULT:
+        params:
+          search_top_k: 1
+          navigation_steps: 3
+          expansion_limit: 3
+          search_node_type: "specialization"
+      
+      # Deep search - more exploration for complex problems
+      DEEP_SEARCH:
+        params:
+          search_top_k: 3
+          navigation_steps: 5
+          expansion_limit: 5
+          search_node_type: "specialization"
+      
+      # Shallow search - quick retrieval for simpler problems
+      SHALLOW:
+        params:
+          search_top_k: 1
+          navigation_steps: 2
+          expansion_limit: 2
+          search_node_type: "specialization"
+      
+      # Minimal - for testing or low-resource scenarios
+      MINIMAL:
+        params:
+          search_top_k: 1
+          navigation_steps: 1
+          expansion_limit: 1
+          search_node_type: "specialization"
+    
+    default_preset: "DEFAULT"
+
+  # =========================================================================
+  # KG Graph Search (Weaviate embeddings + Neo4j graph structure)
+  # =========================================================================
+  kg_graph_search:
+    description: "Weaviate embeddings + Neo4j graph structure hybrid search with LLM reranking"
+    
+    # Default values used when params are not specified
+    defaults:
+      # Where the stores are. An index records these in its backend_refs, so
+      # a search or merge opened from an index reaches the stores it was
+      # built on. The Neo4j password is the one connection secret and is
+      # read from the environment (NEO4J_PASSWORD).
+      weaviate_url: "http://localhost:8080"
+      weaviate_grpc_port: 50051
+      neo4j_uri: "bolt://localhost:7687"
+      neo4j_user: "neo4j"
+      # Who embeds pages and queries: "openai" or "vertex" (Google Vertex AI,
+      # e.g. embedding_model "gemini-embedding-2"). An index records its
+      # provider, model and size in backend_refs, and search rebuilds the same
+      # embedder from them, so queries always match how the pages were embedded.
+      embedding_provider: "openai"
+      embedding_model: "text-embedding-3-large"
+      # Vertex only. vertex_project has no default: this file ships in the
+      # package, so the project comes from the index refs or the caller's
+      # params. gemini-embedding-2 is served from "global" (or "us"/"eu").
+      vertex_location: "global"
+      # Output size (Matryoshka); unset keeps the model's default.
+      embedding_dimensions: null
+      # Vertex rate limits and transient server errors are retried with
+      # exponential backoff; any other failure raises immediately.
+      embedding_max_attempts: 6
+      embedding_backoff_seconds: 1
+      embedding_timeout_seconds: 30
+      weaviate_collection: "KapsoKG"
+      # The hybrid query's weight on the vector side: 1 is vector only, 0 is
+      # keyword (BM25) only. Presets inherit it.
+      hybrid_alpha: 0.75
+      # A query-independent prior per page: an object's `rank_prior` (0 to 1,
+      # e.g. how widely used its source repository is; missing counts as 0)
+      # is blended in as (score + weight * prior) / (1 + weight) over the
+      # top rank_prior_pool candidates. Weight 0 turns it off.
+      rank_prior_weight: 0.0
+      rank_prior_pool: 20
+      include_connected_pages: true
+      use_llm_reranker: false
+      # No embedding truncation -- full description text is sent to the embedding model.
+    
+    presets:
+      # Default preset - semantic search + LLM reranking + graph enrichment
+      DEFAULT:
+        params:
+          embedding_model: "text-embedding-3-large"
+          weaviate_collection: "KapsoKG"
+          include_connected_pages: true
+          use_llm_reranker: true
+      
+      # Fast preset - no reranking, no graph enrichment
+      FAST:
+        params:
+          embedding_model: "text-embedding-3-large"
+          weaviate_collection: "KapsoKG"
+          include_connected_pages: false
+          use_llm_reranker: false
+      
+      # Rerank only - no graph enrichment
+      RERANK_ONLY:
+        params:
+          embedding_model: "text-embedding-3-large"
+          weaviate_collection: "KapsoKG"
+          include_connected_pages: false
+          use_llm_reranker: true
+    
+    default_preset: "DEFAULT"
+
+  # =========================================================================
+  # RAG Search (Future - Template)
+  # =========================================================================
+  # rag:
+  #   description: "Vector-based RAG search using embeddings"
+  #   presets:
+  #     DEFAULT:
+  #       params:
+  #         top_k: 5
+  #         similarity_threshold: 0.7
+  #         embedding_model: "text-embedding-3-small"
+  #   default_preset: "DEFAULT"

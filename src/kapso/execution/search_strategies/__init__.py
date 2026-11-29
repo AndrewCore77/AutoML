@@ -1,0 +1,40 @@
+# Search Strategies Module
+#
+# Provides modular search strategies for experiment generation.
+#
+# Available strategies:
+# - generic: Agent-based search for general problem solving
+#
+# To add a new strategy:
+# 1. Create a new file in this directory (e.g., my_strategy.py)
+# 2. Subclass SearchStrategy from base.py
+# 3. Use @register_strategy("my_name") decorator
+# 4. Set its parameters in config.yaml under search_strategy.params
+# 5. Configure in benchmark config.yaml:
+#    search_strategy:
+#      type: "my_name"
+#      params: {...}
+
+from kapso.execution.search_strategies.base import (
+    SearchStrategy,
+    SearchStrategyConfig,
+    SearchNode,
+    ExperimentResult,
+)
+from kapso.execution.search_strategies.factory import (
+    SearchStrategyFactory,
+    register_strategy,
+)
+
+# Import strategies to register them
+from kapso.execution.search_strategies.generic import GenericSearch
+
+__all__ = [
+    "SearchStrategy",
+    "SearchStrategyConfig",
+    "SearchNode",
+    "ExperimentResult",
+    "SearchStrategyFactory",
+    "register_strategy",
+    "GenericSearch",
+]

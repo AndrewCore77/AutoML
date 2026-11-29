@@ -1,0 +1,285 @@
+# Custom
+*.swp
+.DS_Store
+Pipfile
+public
+release-notes.md
+typescript*
+
+# Byte-compiled / optimized / DLL files
+*__pycache__*
+*.py[cod]
+*$py.class
+
+# C extensions
+*.so
+
+# Distribution / packaging
+.Python
+/build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+pip-wheel-metadata/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# PyInstaller
+#  Usually these files are written by a python script from a template
+#  before PyInstaller builds the exe, so as to inject date/other infos into it.
+*.manifest
+*.spec
+
+# Installer logs
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Unit test / coverage reports
+htmlcov/
+.tox/
+.nox/
+.coverage
+.coverage.*
+.cache
+nosetests.xml
+coverage.xml
+*.cover
+*.py,cover
+.hypothesis/
+.pytest_cache/
+
+# Translations
+*.mo
+*.pot
+
+# Django stuff:
+*.log
+/log*/
+local_settings.py
+db.sqlite3
+db.sqlite3-journal
+
+# Flask stuff:
+instance/
+.webassets-cache
+
+# Scrapy stuff:
+.scrapy
+
+# Sphinx documentation
+docs/_build/
+
+# PyBuilder
+target/
+
+# Jupyter Notebook
+.ipynb_checkpoints
+
+# IPython
+profile_default/
+ipython_config.py
+
+# pyenv
+.python-version
+
+# pipenv
+#   According to pypa/pipenv#598, it is recommended to include Pipfile.lock in version control.
+#   However, in case of collaboration, if having platform-specific dependencies or dependencies
+#   having no cross-platform support, pipenv may install dependencies that don't work, or not
+#   install all needed dependencies.
+#Pipfile.lock
+
+# PEP 582; used by e.g. github.com/David-OConnor/pyflow
+__pypackages__/
+
+# Celery stuff
+celerybeat-schedule
+celerybeat.pid
+
+# SageMath parsed files
+*.sage.py
+
+# Environments
+.env*
+*.env
+.venv
+^env/
+venv/
+ENV/
+env.bak/
+venv.bak/
+
+# Spyder project settings
+.spyderproject
+.spyproject
+
+# Rope project settings
+.ropeproject
+
+# mkdocs documentation
+/site
+
+# mypy
+.mypy_cache/
+.dmypy.json
+dmypy.json
+
+# Pyre type checker
+.pyre/
+
+# all pkl files
+*.pkl
+
+# all h5 files
+*.h5
+
+# all vs-code files
+.vscode/
+
+# reports
+reports/
+
+# git_ignore_folder
+git_ignore_folder/
+
+#cache
+*cache*/
+*cache.json
+
+# DB files
+*.db
+
+# Docker
+mlruns/
+
+# possible output from coder or runner
+*.pth
+
+# shell script
+*.out
+/*.sh
+.aider*
+
+# UI Server resources
+videos/
+static/
+*tmp*
+
+#*.json
+!kg_data.json
+
+# Cognitive Memory generated files
+.kapso_state.md
+.memory_store.json
+
+# Data indexes (generated locally)
+data/indexes/
+
+# Data directory (local data files); the benchmarks' data directories are
+# committed files (provided evaluation suites, seeded baselines, vocabularies)
+data/
+!benchmarks/*/data/
+
+# An arm's working copy of the benchmark machine script (benchmark_machine.<run-id>.sh)
+scripts/redesign/benchmark_machine.*.sh
+
+# =============================================================================
+# Moltbook Bot - Secrets
+# =============================================================================
+# The actual start_server.sh contains API keys - never commit it
+moltbook_bot/start_server.sh
+
+# Keep the template
+!moltbook_bot/start_server.sh.example
+
+.mcp.json
+
+services/wiki_service/state/sync.json
+# Persisted MediaWiki LocalSettings.php (contains DB password and secret keys)
+services/wiki_service/config/
+scripts/evaluate_repos.py
+repos.json
+scripts/tmux_log.sh
+
+# fetched run artifacts (large, regenerable from GCS)
+
+# Claim prediction arrays: multi-hundred-MB float dumps that breach GitHub's
+# 100 MB blob limit (rel-salt/sales-group hit 159 MB). They stay on disk for
+# final_evaluate's val recomputation and are archived per run in GCS
+# (gs://leeroo-kapso-relbench-artifacts/runs/), so git carries the claim's
+# code + final_report.json and not the raw arrays.
+benchmarks/relbench/claims/**/*.npy
+
+# Learning: local trajectory store mirror + run-dir home (docs/plans/learning,
+# doubts D2/D6) — large, regenerable from GCS / operational output.
+# Root-anchored: src/kapso/learning (code) and docs/plans/learning stay tracked.
+/data/trajectories/
+/learning/
+
+# Private IOAI organizer Discord transcript — not ours to redistribute
+benchmarks/ioai2026/discussions.md
+
+# IOAI problem catalog + curated knowledge bank (local research material, never committed)
+benchmarks/ioai2026/ioai_problem_master_catalog_bundle.zip
+benchmarks/ioai2026/knowledge_bank/
+benchmarks/ioai2026/knowledge_bank_reserve/
+benchmarks/ioai2026/starter_prompts/
+
+# Third-party IOAI evidence extractor and the account data it fetches — not ours
+# to redistribute, and its output tree carries full kernel source + submissions.
+benchmarks/ioai2026/data_extraction/
+
+# PostTrainBench: withdrawn from the repo 2026-08-31 (user request, temporary
+# — "for the moment"). The directory and its runner test stay on disk and keep
+# working locally; they are simply not tracked. Restoring is `git rm` of these
+# two lines. Note pyproject's expert-posttrain console script came out with it:
+# shipping an entry point for an unpackaged module is the ModuleNotFoundError
+# the packages-find comment there warns about.
+benchmarks/posttrain/
+tests/test_posttrain_runner_config.py
+
+# Local animation workspace: a Remotion project for building kapso explainer /
+# demo videos, plus the Remotion agent skills that drive it. Video work is a
+# heavy node_modules tree and rendered media — none of it belongs in a Python
+# package repo, so the whole workspace stays local. Rebuild it with:
+#   npx create-video@latest --yes --blank animation && (cd animation && npm i)
+#   npx skills@latest add remotion-dev/skills --skill '*' --agent claude-code -y
+animation/
+.claude/skills/
+skills-lock.json
+
+# Agent skills installed with `npx skills add`. The installer writes the real
+# files here and symlinks .claude/skills/ at them, so ignoring only the symlink
+# directory above still leaves this one showing up in every commit.
+.agents/
+# The repository is Codex's marketplace: its one file under .agents is tracked.
+!/.agents/
+/.agents/*
+!/.agents/plugins/
+/.agents/plugins/*
+!/.agents/plugins/marketplace.json
+
+# Local records of fresh-machine runs (scripts/redesign/fresh_machine.sh)
+/scripts/redesign/runs/
+
+# Example builds land beside each example's repo and are never committed.
+examples/*/campaign/
+# The trigger suite's run outputs (`claude plugin eval` writes them beside the cases)
+/plugin/evals/results/
+
+# The semantic suite's reports are committed under immutable run ids (docs/plans/redesign/wp9-semantic-suite.md).
+!tests/semantic/reports/
+
+# Retrieval-eval results (benchmarks/kg_retrieval/README.md)
+benchmarks/kg_retrieval/results/

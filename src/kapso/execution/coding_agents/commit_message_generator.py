@@ -1,0 +1,161 @@
+# Commit Message Generator
+#
+# Generates meaningful git commit messages using a hybrid approach:
+# 1. Use agent's suggestion if provided (code-aware)
+# 2. Generate from diff + context using LLM (diff-based)
+#
+# Output follows Conventional Commits format:
+# <type>(<scope>): <description>
+
+from typing import Optional
+
+from kapso.core.cli_inference import CliInference
+
+
+class CommitMessageGenerator:
+    """
+    Generates conventional commit messages from git diffs.
+    
+    Used by ExperimentSession to create meaningful commits
+    for agents that don't generate their own messages.
+    
+    Hybrid approach:
+    - If agent provides a commit_message in CodingResult, use it
+    - Otherwise, generate from diff + solution context
+    """
+    
+    def __init__(
+        self,
+        llm: Optional[CliInference] = None,
+    ):
+        """
+        Initialize the commit message generator.
+
+        Args:
+            llm: Inference backend for generating messages. If None,
+                creates a CLI-inference backend (cli-only-inference design).
+                The session's model/effort come from the `inference:`
+                config's commit_message role spec.
+        """
+        self.llm = llm or CliInference()
+    
+    def generate(
+        self,
+        diff: str,
+        solution_summary: Optional[str] = None,
+        agent_suggestion: Optional[str] = None,
+    ) -> str:
+        """
+        Generate commit message with fallback chain.
+        
+        Priority:
+        1. Use agent's suggestion if provided (code-aware)
+        2. Generate from diff + solution context (diff-based)
+        
+        Args:
+            diff: Git diff of changes
+            solution_summary: Optional context about what was being implemented
+            agent_suggestion: Optional message from coding agent
+            
+        Returns:
+            Formatted commit message following Conventional Commits
+        """
+        # Priority 1: Agent provided a message
+        if agent_suggestion:
+            return self._format_message(agent_suggestion)
+        
+        # Priority 2: Generate from diff
+        if not diff or not diff.strip():
+            return "chore: update code"
+        
+        return self._generate_from_diff(diff, solution_summary)
+    
+    def _generate_from_diff(
+        self, 
+        diff: str, 
+        solution_summary: Optional[str] = None
+    ) -> str:
+        """
+        Generate commit message using LLM analysis of diff.
+        
+        Args:
+            diff: Git diff of changes
+            solution_summary: Optional context about what was being implemented
+            
+        Returns:
+            Generated commit message
+        """
+        # The diff and the summary cross into the prompt whole: a clipped diff
+        # describes only its first files, and a diff too large for the model
+        # surfaces as the CLI's own error rather than a quietly partial message.
+        context_section = ""
+        if solution_summary:
+            context_section = f"\nSolution being implemented:\n{solution_summary}\n"
+        
+        prompt = f"""Generate a Git commit message following Conventional Commits format.
+
+Format: <type>(<optional-scope>): <description>
+
+Types:
+- feat: New feature or capability
+- fix: Bug fix
+- refactor: Code restructuring without behavior change
+- perf: Performance improvement
+- docs: Documentation only
+- style: Formatting, whitespace
+- test: Adding/updating tests
+- chore: Build, config, dependencies
+{context_section}
+Git diff:
+```diff
+{diff}
+```
+
+Rules:
+- Subject line: max 72 characters
+- Use imperative mood ("Add" not "Added")
+- Be specific about what changed
+- Reference key functions/classes changed
+- No period at end of subject line
+
+Output ONLY the commit message, nothing else:"""
+
+        # Fail loud (Rule 2 + user decision 2026-08-25: no API fallback for
+        # CLI inference) — a swallowed failure here used to degrade every
+        # commit to "chore: update code" silently.
+        message = self.llm.llm_completion(
+            messages=[{"role": "user", "content": prompt}],
+            role="commit_message",
+        )
+        return self._format_message(message.strip())
+    
+    def _format_message(self, message: str) -> str:
+        """
+        Ensure message follows format constraints.
+        
+        Args:
+            message: Raw commit message
+            
+        Returns:
+            Formatted message
+        """
+        # Remove markdown code blocks if present
+        message = message.strip()
+        if message.startswith("```"):
+            lines = message.split("\n")
+            # Remove first and last lines (``` markers)
+            lines = [l for l in lines if not l.strip().startswith("```")]
+            message = "\n".join(lines).strip()
+        
+        # Remove quotes if wrapped
+        if message.startswith('"') and message.endswith('"'):
+            message = message[1:-1]
+        if message.startswith("'") and message.endswith("'"):
+            message = message[1:-1]
+        
+        # Ensure first line isn't too long
+        lines = message.split('\n')
+        if len(lines[0]) > 72:
+            lines[0] = lines[0][:69] + '...'
+        
+        return '\n'.join(lines)

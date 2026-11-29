@@ -1,0 +1,128 @@
+---
+title: "Model routing and retry policy for Kapso LLM calls"
+sidebarTitle: "Model routing"
+description: "Where every model call goes: coding-agent CLI sessions per inference role, one embedding route, and a retry policy that bounds transient failures."
+keywords: ["model routing", "inference roles", "retry policy", "exponential backoff", "LLM configuration"]
+---
+
+Kapso routes every model call one of two ways. Completions — research, reranking, graph navigation, repo memory, commit messages, benchmark utilities — run through the coding agent configured by the platform's `inference` block. The default agent is a read-only CLI session, while `openai_compatible` provides an explicit direct-API option for text-only roles. It has no filesystem or web-search tools; research must remain on a web-capable agent. Embeddings go to a provider SDK directly, through `LLMBackend`'s single `embedding` route.
+
+## Inference roles
+
+The `inference` block names a default CLI and model, then overrides per role:
+
+```yaml
+inference:
+  default:
+    cli: codex
+    model: "gpt-5.6-sol"
+    effort: "xhigh"
+    sandbox: "read-only"
+    timeout_seconds: 900
+  roles:
+    research: {web_search: true, timeout_seconds: 1800}
+    kg_rerank: {effort: "low", timeout_seconds: 300}
+    kg_navigate: {effort: "low", timeout_seconds: 300}
+    repo_memory: {}
+    commit_message: {effort: "low", timeout_seconds: 180}
+    benchmark_utility: {effort: "low", timeout_seconds: 600}
+```
+
+A role inherits every `default` key it does not override, so `repo_memory: {}` is the default spec verbatim. Inference sessions never write (`sandbox: read-only`), and a failed or empty session raises rather than degrading silently.
+
+<Note>
+  The packaged config's `inference` block is the base layer; an `inference:` block in your override file deep-merges over it, so overriding one key never forfeits the rest. The build's own sessions are not routed here: they are the roles under `search_strategy.params`, each resolving to an entry of the `hosts` table.
+</Note>
+
+`kapso experience add --research` runs its web search on the `research` role, whose `web_search: true` carries the CLI's live-web tool, at the deep search depth.
+
+## The embedding route
+
+`LLMBackend` keeps exactly one semantic role:
+
+```yaml
+defaults:
+  models:
+    embedding: "text-embedding-3-small"
+```
+
+Experiment-store semantic search and knowledge search resolve their embedding model through it. Unknown role keys and empty model values are configuration errors, caught when the backend is created — before an experiment starts.
+
+## Retry semantics
+
+Provider-backed calls retry only failures that are usually safe to repeat:
+
+- connection and timeout failures;
+- HTTP `408`, `409`, `425`, and `429` responses;
+- HTTP `500`, `502`, `503`, and `504` responses;
+- provider exceptions classified as rate limits, timeouts, connection errors,
+  service unavailability, or internal server errors.
+
+Authentication, permission, bad-request, context-window, invalid
+configuration, and programming errors are raised immediately. Kapso does not
+sleep and retry a bad API key or a malformed call.
+
+The retry budget comes from the config's `retry` block; `max_attempts` includes the initial call:
+
+```yaml
+retry:
+  max_attempts: 2
+  initial_delay_seconds: 5
+  max_delay_seconds: 60
+  multiplier: 2
+  jitter: true
+```
+
+The delay before retry number `n` is capped exponential backoff:
+
+```text
+min(max_delay_seconds, initial_delay_seconds * multiplier ** (n - 1))
+```
+
+With `jitter: true`, Kapso uses full jitter — a random delay between zero and the
+calculated cap — to avoid synchronized retry storms. With `jitter: false`, the
+calculated delay is used exactly.
+
+When transient failures exhaust all attempts, `LLMRetryError` reports the
+operation, resolved model, and attempt count while preserving the provider
+exception as its cause. `defaults.retry.request_timeout_seconds` additionally
+hands the provider client a hard per-request wall clock, so a connection the
+server abandons mid-stream cannot block the calling thread forever.
+
+## Standalone use
+
+```python
+from kapso.core.llm import LLMBackend, RetryPolicy
+
+llm = LLMBackend(
+    models={"embedding": "text-embedding-3-small"},
+    retry_policy=RetryPolicy(
+        max_attempts=3,
+        initial_delay_seconds=1,
+        max_delay_seconds=10,
+        multiplier=2,
+        jitter=True,
+    ),
+)
+
+vector = llm.create_embedding("QLoRA rank selection")
+```
+
+`ModelRouter`, `RetryPolicy`, `LLMRetryError`, and
+`is_transient_llm_error` are public from `kapso.core` for components that need
+to inspect or compose the shared behavior.
+
+## Related
+
+<CardGroup cols={2}>
+  <Card title="Configuration" icon="gear" href="/docs/reference/configuration#inference">
+    The inference block
+  </Card>
+  <Card title="Coding agents" icon="robot" href="/docs/evolve/coding-agents">
+    Agents versus inference roles
+  </Card>
+</CardGroup>
+
+Related pages: [Configuration](/docs/reference/configuration#inference) · [Coding agents](/docs/evolve/coding-agents) · [Orchestrator](/docs/evolve/orchestrator)
+
+Kapso is an open-source engine by [Leeroo](https://leeroo.com) that runs experiments toward an objective, deploys the best solution and learns from every run. Source code: [github.com/Leeroo-AI/kapso](https://github.com/Leeroo-AI/kapso) · Install: `pip install leeroo-kapso` · Every page as plain text: [llms.txt](https://docs.leeroo.com/llms.txt).

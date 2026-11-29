@@ -1,0 +1,150 @@
+---
+title: "Parent selection: best, baseline or weighted"
+sidebarTitle: "Parent selection"
+description: "Choose whether each generic experiment refines the best valid candidate so far, restarts from the baseline, or samples a parent that balances both, and what that does to lineage and resume."
+keywords: ["parent selection", "search policy", "baseline", "weighted", "lineage", "generic search"]
+---
+
+Generic search can refine the best valid candidate found so far, run every
+experiment independently from the campaign baseline, or sample a parent from
+the valid candidates so strong alternatives keep getting explored. The choice
+is an explicit strategy parameter and is fixed for the campaign.
+
+## Configuration
+
+```yaml
+search_strategy:
+  params:
+    parent_policy: best
+```
+
+`parent_policy` accepts exactly three values:
+
+| Policy | Selected branch | Recorded `parent_node_id` | Use case |
+|--------|-----------------|---------------------------|----------|
+| `best` | Best valid candidate; before one exists, the latest committed non-error node (deadline-killed work continues in place); `main` only when nothing is committed | Selected candidate's node ID, or `null` for `main` | Iterative refinement and exploitation |
+| `baseline` | Always `main` | Always `null` | Independent experiments and broader exploration |
+| `weighted` | One eligible candidate sampled by rank; same fallback as `best` before one exists | Sampled candidate's node ID, or `null` for `main` | Long campaigns that should keep exploring runner-ups while most effort goes to the best branches |
+
+The default is `best`, preserving the behavior of existing generic-search
+campaigns. Unknown values fail during strategy initialization. There is no
+environment-variable override, so the run configuration and its checkpoint
+fully describe the behavior.
+
+## Weighted sampling
+
+`weighted` draws the parent from the same candidates `best` considers: not
+errored, valid evaluation, scored. Integrity-flagged and cost-refused
+candidates stay ineligible. Candidates are ranked best first with the same
+score `best` uses, so minimize metrics and cost-aware selection rank exactly as
+they do under `best`. Each candidate's sampling weight is
+
+```text
+weight = exp(-rank / temperature) / (1 + offspring_penalty * children)
+```
+
+where `rank` is 0 for the best candidate and `children` counts the nodes
+already built on it. Rank, not raw score, keeps the policy independent of the
+metric's scale and direction.
+
+```yaml
+search_strategy:
+  params:
+    parent_policy: "weighted"
+    parent_sampling:
+      temperature: 1.0
+      offspring_penalty: 1.0
+      seed: 0
+```
+
+| Key | Effect |
+|-----|--------|
+| `temperature` | Must be positive. Lower values approach `best`; higher values approach uniform sampling |
+| `offspring_penalty` | Must be non-negative. Down-weights parents that were already expanded; `0` turns it off |
+| `seed` | Integer seeding the sampler |
+
+The packaged values live in `defaults.search_strategy.params.parent_sampling`
+and are inherited by every mode. The sampler is seeded from `seed` and the
+current node count, so a given campaign state always yields the same parent and
+a resumed campaign makes the choice it would have made without the interruption.
+Before any scored candidate exists, `weighted` behaves like `best`: the latest
+committed node, else `main`. The final deliverable is still the best candidate.
+
+## One iteration
+
+```mermaid
+flowchart LR
+    A["Select parent once"] --> B["Materialize selected Git ref"]
+    B --> C["Ideate from read-only detached worktree"]
+    C --> D["Implement from selected branch"]
+    D --> E["Diff against selected branch"]
+    E --> F["Record branch and parent node together"]
+```
+
+Selection returns the branch name and node ID as one immutable pair. That pair
+is reused for ideation, implementation, diff generation, feedback's base ref,
+and the stored `SearchNode` lineage. Kapso does not independently recompute the
+best candidate between those steps.
+
+With `best`, only candidates that are not marked as failed and whose evaluation
+is valid are eligible. Selection uses Kapso's internal experiment score and the
+problem handler's maximize/minimize direction. Metrics from an optional external
+iteration evaluator remain observational and do not affect parent selection.
+
+With [cost-aware selection](/docs/evolve/cost-aware-selection) enabled, selection
+also subtracts a weighted platform cost from the direction-adjusted score.
+Measured cost replaces the estimate when present; a candidate refused by the
+cost policy is ineligible as a parent.
+
+## Ref-correct ideation
+
+The root experiment workspace may be checked out on a different branch from
+the selected parent. Before ideation, Kapso creates a temporary detached Git
+worktree at the selected ref. The Claude Code agent's read-only workspace and
+the RepoMemory MCP root both point to that worktree, while experiment history
+continues to use its absolute campaign path.
+
+The temporary worktree is removed after ideation, including when the agent
+fails. The root workspace checkout is not changed, and any unknown selected ref
+is reported as an error instead of silently falling back to `main`.
+
+## Lineage and resume guarantees
+
+Each node records both:
+
+- `parent_branch_name`: the exact Git branch used as its implementation base;
+- `parent_node_id`: the node that owns that branch, or `null` for `main`.
+
+Checkpoint state includes `parent_policy`. Resume rejects a state whose saved
+policy differs from the configured policy. It also rejects parent node IDs that
+do not reference an earlier node and branch/node pairs that disagree. The
+`parent_sampling` settings are part of the mode configuration, so the campaign's
+config fingerprint covers them and a resume with different settings is refused.
+
+The campaign-level configuration fingerprint guards against changing strategy parameters during a resume.
+
+## Choosing a policy
+
+Use `best` when improvements are expected to compose and each iteration should
+start from the strongest known implementation. Use `baseline` when candidates
+should be directly comparable as independent changes, when early local optima
+are a concern, or when modifications from different ideas are likely to
+interfere with one another. Use `weighted` for long campaigns where `best`
+keeps refining one branch after it stops improving but `baseline` would discard
+accumulated progress: a runner-up with a different approach still gets
+expanded, and heavily expanded branches are chosen less often.
+
+## Related
+
+<CardGroup cols={2}>
+  <Card title="Search strategies" icon="sitemap" href="/docs/evolve/search-strategies">
+    Where the policy applies
+  </Card>
+  <Card title="Configuration" icon="gear" href="/docs/reference/configuration#search_strategy">
+    Setting the policy
+  </Card>
+</CardGroup>
+
+Related pages: [Search strategies](/docs/evolve/search-strategies) · [Configuration](/docs/reference/configuration#search_strategy) · [Orchestrator](/docs/evolve/orchestrator)
+
+Kapso is an open-source engine by [Leeroo](https://leeroo.com) that runs experiments toward an objective, deploys the best solution and learns from every run. Source code: [github.com/Leeroo-AI/kapso](https://github.com/Leeroo-AI/kapso) · Install: `pip install leeroo-kapso` · Every page as plain text: [llms.txt](https://docs.leeroo.com/llms.txt).

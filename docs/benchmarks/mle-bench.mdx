@@ -1,0 +1,152 @@
+---
+title: "Run Kapso on MLE-Bench: Kaggle competitions, ranked first"
+sidebarTitle: "MLE-Bench"
+description: "Kapso ranks first among open-source systems on MLE-Bench. How to run it, the CLI options, the configuration modes, and what the output directory holds."
+keywords: ["MLE-Bench", "Kaggle competitions", "ML engineering agent", "benchmark", "AutoML"]
+---
+
+MLE-Bench is a benchmark for evaluating ML engineering agents on Kaggle competitions. Kapso achieved **#1 among open-source systems** on this benchmark.
+
+<Frame caption="Medal rate by difficulty split, against R&D-Agent, AIRA-dojo, ML-Master and AIDE">
+  <img
+    src="/docs/images/mle-bench.png"
+    alt="MLE-Bench medal rate by difficulty split, comparing Kapso with R&D-Agent, AIRA-dojo, ML-Master and AIDE across four panels"
+  />
+</Frame>
+
+<Note>
+These results were submitted as an [official submission to MLE-Bench](https://github.com/openai/mle-bench/pull/107).
+</Note>
+
+The medal rates are those of the official submission, whose [pull request](https://github.com/openai/mle-bench/pull/107)
+carries the competition set and the per-competition reports: three independent runs by Leeroo,
+submitted on 2025-12-07, with Gemini-3-Pro-Preview as the primary model and GPT-5 and GPT-5-mini on
+a subset of modules, twenty-four hours per competition on one H100 with 24 vCPUs and 150 GB of RAM,
+each run graded once on the competition's private answers by the benchmark's grader; the rates are
+computed as the submission's footnote says, with incomplete seeds padded as failing scores. The
+comparison systems' rates are their own entries in the benchmark's results table.
+
+## Usage
+
+```bash
+# List available competitions
+PYTHONPATH=. python -m benchmarks.mle.runner --list
+
+# List lite benchmark competitions
+PYTHONPATH=. python -m benchmarks.mle.runner --lite
+
+# Solve a competition
+PYTHONPATH=. python -m benchmarks.mle.runner -c tabular-playground-series-dec-2021
+
+# With options
+PYTHONPATH=. python -m benchmarks.mle.runner \
+    -c tabular-playground-series-dec-2021 \
+    -i 20 \
+    -d codex
+```
+
+## CLI options
+
+| Option | Description | Default |
+|--------|-------------|---------|
+| `-c, --competition` | Competition ID | Required |
+| `-i, --iterations` | `Budget.experiments` | the config's `budget.experiments` |
+| `--time-budget-hours` | `Budget.minutes`, in hours | the config's `budget.minutes` (unbounded) |
+| `-d, --coding-agent` | The host every role without a `cli` of its own runs on | `codex`, the override file's `host` |
+| `--harness` | A harness reference | the bundled `predictive-modelling` |
+| `--experience` | Comma-separated experience sources to serve | none |
+| `--workspace` / `--resume` | The campaign directory / continue the campaign in it | a fresh directory |
+| `--list` / `--lite` | List competitions | - |
+
+## Configuration
+
+`benchmarks/mle/config.yaml` is an override file over the packaged config
+(`kapso doctor --show-config --config benchmarks/mle/config.yaml` prints what
+a run uses): ideation on Claude Code with the packaged model, implementation
+and the judge on the Codex CLI, the inbox off, and the runner's own settings
+under `benchmark:`, which the engine never reads.
+
+```yaml
+inbox:
+  enabled: false
+search_strategy:
+  params:
+    host: codex
+    ideation:
+      cli: claude_code
+      gates: [research, experiment_history, repo_memory, bank]
+    implementation:
+      gates: [research, repo_memory, bank]
+      timeout: 14400
+    judge:
+      timeout: 900
+evaluation_maintainer:
+  enabled: true
+benchmark:
+  work_root: tmp/mle
+  timeouts: {full: 28800, debug: 1200}
+  floor_scores: {higher_is_better: 0.0, lower_is_better: 1000000000.0}
+  forbidden_packages: [torchaudio, mmcv, openmem, faiss, pcdet]
+```
+
+<Note>
+The runner launches `build()` with the bundled `predictive-modelling` harness. The provided
+grader, registered by the evaluation maintainer, runs each candidate's `main.py` (the debug
+mode as the gate, then the full mode), validates `final_submission.csv` with the
+competition's own validator and reads the held-out score the program reports: the score of
+record. The official grade on the private answers is computed once, after the campaign, on
+the delivered candidate.
+</Note>
+
+## Evaluation
+
+1. The candidate holds back a stratified ten percent of the training data, trains nothing
+   on it, and prints its score under the competition's metric in `<score>` tags.
+2. `python main.py --debug` runs the whole pipeline on a small sample within the debug cap;
+   `python main.py` rewrites every prediction within the full cap; both write
+   `final_submission.csv` at the repository root, in the sample submission's format.
+3. After the campaign the runner grades the delivered candidate's file on the private
+   answers and writes `final_report.json` under `tmp/mle/<competition>/`.
+
+## Output structure
+
+```text
+<workspace>/
+├── main.py                    # Entry point
+├── final_submission.csv       # Kaggle submission file, committed with the candidate
+├── kapso_evaluation/          # The provided grader and its task.json
+└── sessions/                  # Experiment branches
+```
+
+## Code requirements
+
+Generated code must:
+- Support `--debug` flag for fast testing
+- Write `final_submission.csv` at the repository root
+- Print progress and metrics
+- Handle GPU efficiently (batch size, device selection)
+- Report the held-out score in `<score>` tags
+
+## Competition types
+
+| Type | Examples |
+|------|----------|
+| Tabular | `tabular-playground-series-*` |
+| Image | `dogs-vs-cats-*`, `plant-pathology-*` |
+| Text | `spooky-author-identification`, `jigsaw-toxic-*` |
+| Audio | `mlsp-2013-birds` |
+
+## Related
+
+<CardGroup cols={2}>
+  <Card title="Installation" icon="download" href="/docs/installation#optional-benchmarks">
+    Installing the harness
+  </Card>
+  <Card title="CLI reference" icon="terminal" href="/docs/reference/cli#kapso-build">
+    Running a campaign
+  </Card>
+</CardGroup>
+
+Related pages: [Installation](/docs/installation#optional-benchmarks) · [CLI reference](/docs/reference/cli#kapso-build) · [IOAI 2026](/docs/benchmarks/ioai-2026)
+
+Kapso is an open-source engine by [Leeroo](https://leeroo.com) that runs experiments toward an objective, deploys the best solution and learns from every run. Source code: [github.com/Leeroo-AI/kapso](https://github.com/Leeroo-AI/kapso) · Install: `pip install leeroo-kapso` · Every page as plain text: [llms.txt](https://docs.leeroo.com/llms.txt).

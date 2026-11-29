@@ -1,0 +1,39 @@
+cff-version: 1.2.0
+message: "If you use Kapso in your work, please cite it as below."
+type: software
+title: "Kapso: an engine that runs experiments, deploys the best solution and learns from every run"
+abstract: >-
+  Kapso is an open-source engine that runs experiments, deploys the best
+  solution and learns from every run. It starts from a domain harness and
+  an empty bank of lessons; given an objective and success criteria, it
+  runs a tree of experiments, proposing hypotheses, then implementing and
+  verifying each one, and deploys the best solution on the target stack.
+  It then learns from the run, assigning credit to each hypothesis and
+  implementation by its impact on the outcome and updating the bank, where
+  every lesson carries a credence score and a boundary on where it applies.
+authors:
+  - name: "Leeroo"
+    email: alireza@leeroo.com
+    website: https://leeroo.com
+version: 0.9.6
+date-released: 2026-11-22
+license: MIT
+# Concept DOI: always resolves to the latest release archived on Zenodo.
+doi: 10.5281/zenodo.22811188
+identifiers:
+  - type: doi
+    value: 10.5281/zenodo.22811188
+    description: "Zenodo concept DOI (resolves to the latest archived release)"
+  - type: url
+    value: https://www.wikidata.org/wiki/Q141550738
+    description: "Wikidata item (Kapso; developer Leeroo, Q141550709)"
+repository-code: https://github.com/Leeroo-AI/kapso
+url: https://docs.leeroo.com/docs
+keywords:
+  - experimentation
+  - optimization
+  - machine learning
+  - AI agents
+  - AutoML
+  - program synthesis
+  - coding agents

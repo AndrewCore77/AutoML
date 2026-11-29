@@ -1,0 +1,560 @@
+---
+title: "Kapso CLI reference: every command, flag and default"
+sidebarTitle: "CLI"
+description: "The eleven kapso commands and their subcommands, with every flag, its default value, whether it is required, and a runnable example for each one."
+keywords: ["kapso CLI", "kapso build", "kapso harness", "kapso experience", "kapso learn", "kapso report", "kapso compare", "kapso doctor", "command reference", "CLI flags"]
+---
+
+Kapso installs the `kapso` executable with eleven commands, and `kapso-mcp`, the MCP server that serves Kapso's experience to the coding-agent session you work in (see [below](#kapso-mcp)).
+
+| Command | What it does |
+|---------|--------------|
+| [`kapso build`](#kapso-build) | Run the experiments a brief asks for and deliver the best solution |
+| [`kapso harness`](#kapso-harness) | Author, check and fetch harnesses: the domain layer a build loads |
+| [`kapso experience`](#kapso-experience) | What a build is served that was measured before: your bank, the hosted gate, ingested corpora |
+| [`kapso learn`](#kapso-learn) | Mine a finished campaign into your bank; the learning system's own tools under `dev` |
+| [`kapso deploy`](#kapso-deploy) | Deploy a solution as running software |
+| [`kapso watch`](#kapso-watch) | Watch a running operation, or list the ones alive |
+| [`kapso trace`](#kapso-trace) | Read a campaign's record after the fact: the attempts, the lessons, what was voided, what was delivered |
+| [`kapso inbox`](#kapso-inbox) | What a paused campaign is waiting on you for, and the reply that resumes it |
+| [`kapso report`](#kapso-report) | Export a campaign as a shareable Markdown summary |
+| [`kapso compare`](#kapso-compare) | Set two campaigns side by side: the delivered scores, the spend, how each search progressed |
+| [`kapso doctor`](#kapso-doctor) | Check this machine can run what your config asks for |
+
+## Global options
+
+| Flag | What it does |
+|------|--------------|
+| `-h`, `--help` | Show help for the command and exit |
+| `--list-agents` | List the available coding agents with their models and install commands |
+
+```bash
+kapso --list-agents
+```
+
+On a standard install the six agents are `claude_code`, `codex`, `gemini`, `openhands`, `oss_claude_code` and `vertex_claude_code`; the legacy `aider` extra registers a seventh.
+
+## kapso build
+
+Runs an experiment campaign that meets a brief and returns the solution; writes it to `<output>/.kapso/solution.json` too. See [The brief](/docs/build/brief) and [Run and watch](/docs/build/run-and-watch).
+
+| Flag | What it does | Default |
+|------|--------------|---------|
+| `--brief` | The brief file (`kapso-brief.md`): objective, how it is measured, baseline, target, rules, budget. Mutually exclusive with the two below | — |
+| `-g`, `--goal` | The objective in a sentence. A resume takes it from the checkpoint | — |
+| `-f`, `--goal-file` | A file holding the objective as plain text | — |
+| `--evaluation` | Directory holding your evaluator; copied to `kapso_evaluation/` and protected | — |
+| `--data` | Directory holding your data; copied to `kapso_datasets/` | — |
+| `--repo` | The starting repository, a local path (copied) or a GitHub URL (cloned) | — |
+| `--harness` | The [harness](/docs/harnesses) to build with: a bundled name, a directory, or a git reference. Wins over the brief's `Harness` line; checked before anything starts, and an unmet need of the build's modules refuses with its fix | the brief's `Harness` line, else none |
+| `--experience` | Comma-separated [experience](/docs/experience) to serve: `mine`, `mine:all`, `leeroopedia`, a bank path or git reference, an index name. Wins over the brief's `Experience` line; each source is loaded before anything starts, and one that does not exist refuses with the `kapso experience add` line that makes it | the brief's `Experience` line, else nothing served |
+| `-o`, `--output` | The campaign directory, the solution's trace. Empty for a fresh build | a temporary directory |
+| `--budget-minutes` | Wall-clock budget for the campaign, durable across resumes | — |
+| `--budget-experiments` | Maximum experiments this call may run. A resume keeps the launch's cap | `10` |
+| `--budget-usd` | Best-effort model-spend budget in USD | — |
+| `--budget-reserve-minutes` | Wall clock kept out of the search for finishing: the last attempt's evaluation, verification and judgment, and the delivery. Unset, it is derived from those obligations each round; see [Resume and budgets](/docs/build/resume-and-budgets#how-a-campaign-ends) | — |
+| `--resume` | Continue the campaign in `--output` from its checkpoint. The brief and every launch flag come from the checkpoint and launch record; pass only what changes, such as a bigger budget | off |
+| `--stop` | End the campaign running in `--output`: its process group gets SIGTERM, then SIGKILL after `budget.stop_grace_seconds`; the status is marked `failed` with `stopped by the person` and `stopped_reason: stopped`, the launch receipt goes, and `--resume` continues from the checkpoint. A campaign whose status is terminal, or whose writer is gone already (dead, not running: resume it), is refused by state | off |
+| `--detach` | Start the campaign in a session of its own and return at once with its pid, the log, the status path and the `watch` command. Needs `--output`. The run outlives the shell that started it, a coding agent's tool call included | off |
+| `--log` | Where a detached run's output goes | `<output>.log`, beside the campaign directory |
+| `-a`, `--coding-agent` | The host every role without a `cli` of its own runs on, with that host's model: an entry of the config's `hosts` table (`claude_code`, `codex`, `oss_claude_code`, `vertex_claude_code`: the adapters with a staging). Recorded in the launch record and fingerprinted, so a resume runs on the launch's host. The engine's own inference sessions (the repo memory, the commit messages) follow `inference.default` instead, Codex as packaged, whatever the host; an all-Claude run sets `inference.default.cli: claude_code` in its override file | `search_strategy.params.host`, `claude_code` as packaged |
+| `--config` | Your override file, layered over the packaged config; see [Configuration](/docs/reference/configuration) | the packaged defaults; with `--resume` or `--stop`, the one the campaign launched with |
+
+A budget flag wins over the brief's `Budget` line; on a resume the launch record fills what is still unset, the experience included: a bare resume is served the sources the launch pinned, and a resume that names a different list is refused by name.
+
+```bash
+kapso build --brief kapso-brief.md --evaluation evaluation --data data --repo repo --output campaign --detach
+kapso build --harness ./harnesses/trading --brief kapso-brief.md --evaluation evaluation --data data --repo repo --output campaign --detach
+kapso build --experience mine,leeroopedia --brief kapso-brief.md --evaluation evaluation --data data --repo repo --output campaign --detach
+kapso build --goal "Build a web scraper for news articles" --output ./scraper
+kapso build --goal-file problem.txt --budget-experiments 20 --output ./campaign
+kapso build --output ./campaign --resume --detach
+```
+
+When a session needs something only you can provide, the campaign pauses: the summary block says `WAITING ON YOU` instead of `COMPLETED`, the exit code stays 0, and [`kapso inbox reply`](#kapso-inbox) resumes it. See [the inbox](/docs/build/inbox).
+
+## kapso harness
+
+Author, check and fetch harnesses, the domain layer a build loads: one directory per domain holding instruction pages, skills, tool servers, delegates and hooks, listed per module in `harness.yaml`. See [Harnesses](/docs/harnesses) and the [harness reference](/docs/reference/harness).
+
+| Subcommand | What it does |
+|------------|--------------|
+| `new` | Write the two-file starter for a new harness: `harness.yaml` and `instructions/guardrails.md` |
+| `check` | Check a harness: failures, warnings, and what this machine lacks |
+| `add` | Fetch a git reference into the store and check it; a directory is checked in place |
+| `update` | Re-fetch a branch or `HEAD` reference; a tag or a commit never moves |
+| `remove` | Delete one fetched clone, every harness in it; a directory is refused |
+| `list` | The bundled and fetched harnesses, each `ready`, with what it needs, or failing check |
+| `export` | Write a harness's skills, delegates and servers as the files an ordinary session of one host discovers; hooks and the module pages stay behind |
+
+A reference is a bundled name (`predictive-modelling`), a directory (`./trading`), a git URL (`git+https://github.com/acme/harnesses@v3#trading`) or GitHub shorthand (`acme/harnesses@v3#trading`). Every subcommand but `new` takes `--config` for the config whose `harness.store` is the store.
+
+### kapso harness new
+
+| Argument | What it does | Default |
+|----------|--------------|---------|
+| `name` | The harness name, `[a-z0-9][a-z0-9-]*`. **Required** | — |
+| `--dir` | The parent directory | the working directory |
+
+```bash
+kapso harness new trading
+```
+
+### kapso harness check, add, update and remove
+
+| Argument | What it does | Required |
+|----------|--------------|----------|
+| `ref` | A bundled name, a directory, or a git reference | **yes** |
+
+```bash
+kapso harness check ./trading
+kapso harness add acme/harnesses@v3#trading
+kapso harness update acme/harnesses@main#trading
+kapso harness remove acme/harnesses@v3#trading
+```
+
+`check` and `add` print the report: a summary line such as `check ok (7 skills, 2 agents, 2 servers, 7 hooks)`, then one line per `fail`, `warn` or `needs`, then the harness's name and version. A failure exits 1; what the machine lacks never does.
+
+### kapso harness list
+
+| Flag | What it does | Default |
+|------|--------------|---------|
+| `--json` | Print the list as data instead of text: a list with one entry per harness, the bundled ones first, `{name, version, source, reference, path, state, needs, failures}`. `source` is `bundled` or `fetched`, `reference` the git reference a fetched harness came from (`null` for a bundled one), `state` is `ready`, `needs` (this machine lacks something) or `fails` (the harness fails `check`, `failures` counting the findings); `needs` lists what this machine lacks in every state. With no harness it prints `[]` | off |
+
+```bash
+kapso harness list
+kapso harness list --json
+```
+
+### kapso harness export
+
+| Argument | What it does | Default |
+|----------|--------------|---------|
+| `ref` | A bundled name, a directory, or a git reference. **Required** | — |
+| `--host` | The host whose files to write: `claude_code` or `codex`. **Required** | — |
+| `--to` | The directory to write into | the working directory |
+
+```bash
+kapso harness export ./trading --host claude_code
+kapso harness export acme/harnesses@v3#trading --host codex --to ~/work/strategies
+```
+
+The union of the harness's modules, each attachment once: for Claude Code `.claude/skills/<name>/`, `.claude/agents/<name>.md` and `.mcp.json` (`${PLUGIN_ROOT}` expanded to the harness's directory, `KAPSO_HARNESS_ROOT` in each server's environment); for Codex `.agents/skills/<name>/`, `.codex/agents/<name>.toml` with the `[agents.<name>]` lines to add to `~/.codex/config.toml` printed, and one `codex mcp add` line per server printed. The standing rules travel as `kapso-harness-<name>.md`, with the line that includes it from `CLAUDE.md` or `AGENTS.md` printed; the export never writes those files. Hooks stay behind (campaign-bound: a Stop gate or a prepared-directory deny would block an ordinary session), as do the module pages and the routing per module, and the output says so. Every destination is checked first; one that exists refuses the whole export by name. A harness that fails `check` is refused with the report.
+
+## kapso experience
+
+What a build is served that was measured before: your own bank (the one `learn()` writes), the hosted Leeroopedia gate, a bank you read, a corpus ingested under a name. A build loads sources at the call (`--experience mine,leeroopedia`, the brief's `Experience` line, `load_experience()`); this verb makes what must exist first, lists what exists, shares your bank, and looks inside an index.
+
+| Subcommand | What it does |
+|------------|--------------|
+| `add` | `add mine` creates your bank, empty; `add leeroopedia` checks the gate's key is in `.env`; `add --repo <url> --name <n>` ingests a repository into the index `<n>`; `add --research "<question>" --name <n>` researches the web and ingests the findings; `add --paper <file or url> --name <n>` ingests one paper. Exactly one of the four; an index name that exists is refused |
+| `list` | `mine` with its head, card count and remote; the hosted gate's key state; the banks you read; the indexes with their id, page count and origin |
+| `share` | Attach a git remote to your bank and push it; `learn()` pushes there from then on |
+| `update` | The network step loading never takes: `mine` takes its remote's main, a bank you read at a moving reference is fetched again, a tag or a commit never moves; every bank when none is named. A running campaign keeps the pin it launched with |
+| `remove` | Delete a bank you read (its clone and record) or an index (its backend namespace, its pages and its record). Your bank, the hosted gate and a bank by path are not the store's to remove |
+| `search` | `search <index> "<query>"` prints the ranked pages an index answers the query with, the way a build's search gates do: each page's id, type, score and overview. `--top` sets how many (default `experience.search_top_k`). Read-only; an index whose stores are down or were wiped is refused, never answered with no match |
+| `show` | `show <index> <page>` prints one page of an index whole, by the id `search` prints (`Principle/Paged_Optimizers`): its text, domains, sources and the pages it links to. It reads the index's wiki files, so it needs no stores |
+
+Every subcommand takes `--config` for the config whose `experience` block names the homes.
+
+```bash
+kapso experience add mine
+kapso experience add leeroopedia
+kapso experience add --repo https://github.com/org/x --name org-x
+kapso experience add --research "QLoRA memory optimizations" --name qlora
+kapso experience add --repo https://github.com/org/x --name org-x --detach   # an ingest in a session of its own; the log under experience.indexes, the status under learning.status_dir
+kapso experience list
+kapso experience share https://github.com/acme/kapso-bank.git
+kapso experience update
+kapso experience update acme/kapso-bank
+kapso experience remove org-x
+kapso experience search org-x "paged optimizers"
+kapso experience search org-x "paged optimizers" --top 3
+kapso experience show org-x Principle/Paged_Optimizers
+```
+
+## kapso learn
+
+Learn from a finished campaign into your bank: import, mine, exam, lesson, what [`learn()`](/docs/reference/kapso-api#learn) does.
+
+| Argument | What it does | Default |
+|----------|--------------|---------|
+| `campaign` | The campaign directory (the solution's trace) or a trajectory id in the store. **Required** | — |
+| `--harness` | The harness the campaign ran under (a name, a path or a git reference), when its launch record names none | the record's |
+| `--config` | Config path | packaged `config.yaml` |
+| `--detach` | Run the learn in a session of its own and return at once with its pid, the log (`<campaign>.learn.log` beside the campaign) and the watch line, `kapso watch learning/status --follow` (the newest status under `learning.status_dir` is this run's) | off |
+
+```bash
+kapso learn ./campaign
+kapso learn ./campaign --harness ./harness
+kapso learn ./campaign --detach            # hours of crews; follow with kapso watch learning/status --follow
+```
+
+### kapso learn dev
+
+The learning system's own tools, the development regime: nine subcommands cover importing archived campaigns, mining them, grading a bank, and folding results back in. Every one takes `--config` to point at a config other than the packaged `config.yaml`.
+
+| Subcommand | What it does |
+|------------|--------------|
+| `import` | Import archived campaign tarballs into the trajectory store |
+| `mine` | Mine store-resident trajectories into their derived `mined/` views |
+| `grade` | Grade a bank against held-out trajectories, or one arriving trajectory |
+| `update` | Run the update crew: fold mined and graded trajectories into the bank |
+| `develop` | Run one learner version through the development regime |
+| `codify` | Run one codify request, which is a build minus ideation, against the bank |
+| `ingest` | Operating-regime chain for one campaign: mine, exam, lesson |
+| `gauntlet` | Run the duplicate and stability traps against a completed development run |
+| `behave` | Run behavior scenarios as semantic production tests |
+
+### kapso learn dev import
+
+| Flag | What it does | Required |
+|------|--------------|----------|
+| `--subset` | Subset YAML of `trajectories: [{id, archive, role}]` | no |
+| `--archive` | One archive URI or path ending `.tgz` | no |
+| `--id` | Trajectory id override, used with `--archive` | no |
+| `--no-upload` | Skip remote upload even when one is configured | no |
+
+```bash
+kapso learn dev import --subset docs/plans/learning/d1-subset.yaml
+kapso learn dev import --archive gs://bucket/runs/campaign/20260731T092629_lane-a2.tgz
+```
+
+### kapso learn dev mine
+
+| Flag | What it does | Required |
+|------|--------------|----------|
+| `--trajectory` | One trajectory id | no |
+| `--all` | Mine every un-mined imported trajectory | no |
+| `--force` | Regenerate even when already mined | no |
+
+```bash
+kapso learn dev mine --all
+```
+
+### kapso learn dev grade
+
+| Flag | What it does | Required |
+|------|--------------|----------|
+| `--bank` | Bank checkout directory | **yes** |
+| `--bank-head` | The graded bank head, as an `lr_` tag or a sha | **yes** |
+| `--split` | Split manifest, for full mode | no |
+| `--learner-version` | Learner version under exam, for full mode | no |
+| `--trajectory` | One trajectory id, for exam mode | no |
+
+```bash
+kapso learn dev grade --bank ./bank --bank-head lr_042 --split splits/d1.yaml
+```
+
+### kapso learn dev update
+
+| Flag | What it does | Required |
+|------|--------------|----------|
+| `--learner-version` | Crew version identifier | **yes** |
+| `--batch-manifest` | YAML list of `{trajectory, hindcast_report}`. Omit for docket-only consolidation | no |
+| `--split` | Split manifest. On development runs this asserts batch and held-out are disjoint | no |
+
+```bash
+kapso learn dev update --learner-version v3 --batch-manifest batch.yaml
+```
+
+### kapso learn dev develop
+
+| Flag | What it does | Required |
+|------|--------------|----------|
+| `--split` | Split manifest | **yes** |
+| `--learner-version` | Crew version identifier | **yes** |
+
+```bash
+kapso learn dev develop --split splits/d1.yaml --learner-version v3
+```
+
+### kapso learn dev codify
+
+| Flag | What it does | Required |
+|------|--------------|----------|
+| `--request` | Request YAML naming the card, fixture, materials and gates | **yes** |
+
+```bash
+kapso learn dev codify --request requests/card-117.yaml
+```
+
+### kapso learn dev ingest
+
+| Flag | What it does | Required |
+|------|--------------|----------|
+| `--trajectory` | Trajectory id in the store | **yes** |
+| `--learner-version` | Crew version doing the lesson | **yes** |
+
+```bash
+kapso learn dev ingest --trajectory rel-hm-user-churn-a2 --learner-version v3
+```
+
+### kapso learn dev gauntlet
+
+| Flag | What it does | Required |
+|------|--------------|----------|
+| `--learner-version` | Completed development run to trap | **yes** |
+
+```bash
+kapso learn dev gauntlet --learner-version v3
+```
+
+### kapso learn dev behave
+
+| Flag | What it does | Required |
+|------|--------------|----------|
+| `--scenario` | One scenario directory | no |
+| `--all` | Run every scenario | no |
+
+```bash
+kapso learn dev behave --all
+```
+
+## kapso deploy
+
+Turns the solution a build wrote into running software, and stops, starts, reads and lists what was deployed. See [Deploy](/docs/deploy/targets).
+
+| Flag | What it does | Default |
+|------|--------------|---------|
+| `campaign` | The campaign directory a build wrote; its `.kapso/solution.json` is the solution, and it must be checked out at the delivered candidate. **Required**, positional | — |
+| `--branch` | Deploy this attempt of the campaign, the branch [`kapso trace`](#kapso-trace) shows, instead of what the engine delivered. No checkout is needed and the campaign does not move. Its score, evaluation validity and verification verdict are printed, and the deployment is recorded as your choice. An unknown branch and an attempt with no commit are refused in one line. See [Deploying an attempt the engine did not deliver](/docs/deploy/targets#deploying-an-attempt-the-engine-did-not-deliver) | what the engine delivered |
+| `--target` | Where to deploy: `auto` (the session chooses), a bundled target (`local`, `docker`, `modal`, `bentoml`, `langgraph`) or a target the build's harness ships (`paper-trading` in the trading example). An unknown name is refused naming the targets | from config (`deployment.target`, `auto` as packaged) |
+| `--env` | A variable the software needs at runtime, `KEY=VALUE`; repeat for more than one. Written to `.env` in the deployment's workspace, named (never valued) in the session's prompt, set on every runtime the engine manages | — |
+| `--option` | An option for the target's workflow, `KEY=VALUE`; repeat for more than one. Exported to the target's scripts as `KAPSO_OPTION_<KEY>`; a harness target's skill says which it takes | — |
+| `--coding-agent` | The host the deployment session runs on, an entry of the config's `hosts` table | from config (`deployment.cli`, else the build's host) |
+| `--config` | Config path; pass the one the build used | packaged `config.yaml` |
+| `--harness` | The harness whose deployment module the session carries: the build's, from the campaign record, or another version of it | the campaign record's |
+| `--status` | List the campaign's deployments: number, state (health for a running one, the error for a failed one), target (the request until the session chose), endpoint; one of them with `--number`; a campaign not yet deployed says so, exit 0 | off |
+| `--stop`, `--start`, `--logs` | Stop a deployment, start a stopped one again, print its logs; each acts on `--number`. One of the four lifecycle flags at a time, and none of the deploy flags beside it | off |
+| `--number` | Which deployment `--status`, `--stop`, `--start` and `--logs` act on; refused on a deploy, which takes the next number | every one for `--status`, the highest otherwise |
+
+```bash
+kapso deploy ../churn-build
+kapso deploy ../churn-build --target docker --env API_KEY=xxx
+kapso deploy ../churn-build --branch generic_exp_3 --target local
+kapso deploy ../churn-build --target paper-trading --option schedule="*/5 * * * *"
+kapso deploy ../churn-build --status
+kapso deploy ../churn-build --stop --number 2
+```
+
+The summary after a deployment names its number and state, the attempt with its verdict when you chose one, the target (and the session's reasoning when it chose), how `run()` calls it, the call the session proved and what the engine's own call of it answered, the endpoint, the interpreter, the workspace and the record under `<campaign>/.kapso/deployments/<n>/`, and the next actions pinned to that number, copy-pastable as printed: the Python line (`from kapso import Software; Software.open(…).run(…)`, the proof's inputs as Python literals) and the three lifecycle lines (with `--config` when one was passed). A deploy that fails prints the record's path and the `--stop` line, since what its deploy script started may be running.
+
+## kapso watch
+
+Renders the status of a running `build`, `learn` or `experience` operation (an ingest); with no path, lists the campaigns alive or waiting on you and the learns and ingests running.
+
+| Argument | What it does | Default |
+|----------|--------------|---------|
+| `path` | Workspace, status file, or directory of status files; none lists | — |
+| `--json` | Print the status file once, as JSON; with no path, the listing as JSON | off |
+| `--follow` | Re-render on each heartbeat until the operation ends; needs a path | off |
+| `--all` | With no path: every campaign the registry knows, with its state, not only the live ones | off |
+| `--config` | The config whose registry and status directory the listing reads | packaged `config.yaml` |
+
+```bash
+kapso watch ./campaign
+kapso watch learning/status
+kapso watch ./campaign --follow
+kapso watch ./campaign --json | jq -r '[.state] | @tsv'
+kapso watch                       # what is alive or waiting, newest first
+kapso watch --all --json
+```
+
+The header names the harness (`harness: trading 0.1.0 (83b6c0b60d6a)`) and each source the campaign is served (`served: mine at a9ddad3d302d, measured by you`) from the first second, then the phase, the budget, the best and the latest score, the last lines; a failed campaign's `error` line says why.
+
+A campaign writes its status file the moment its workspace is seeded, in phase `setup`, so a watch started right after the launch sees it within seconds. Before that, a detached launch has left a receipt beside its log (`<campaign>.launch.json`): while the child's pid lives the line is `starting (pid N, launched 12s ago; log: …)`; once it is gone, `stopped before writing a status; the log says why: <log>`, exit 1, and `--follow` stops waiting (a child that dies at a launch check while `--follow` waits ends the wait the same way). Without a receipt the line is `no status yet at <path>` and exit 1; with `--follow` it prints the line and waits for the file. `--json` before a status prints the launch state as data: `{"state": "starting" | "stopped", "pid", "log", "started_at"}`, or `{"state": "no_status", "path"}`. A detached resume leaves a receipt newer than the status: its child alive is `starting again (pid N, …); the status below is the earlier run's`, its child gone the stopped line. The receipt goes once the status is born.
+
+With no path, one line per entry (`RUNNING`, `STARTING`, `WAITING`, `STALLED` for one whose writer is there but past its beats, or with `--all` every state, `DEAD` for one whose writer is gone): the operation, the phase, the heartbeat's age, the best score and the path. Listed are the campaigns the registry knows whose writer is running or that are waiting on you, and the learns and ingests under `learning.status_dir`; `--json` prints `[{path, operation, state, phase, heartbeat_age_seconds, best, stopped_reason, alive, stalled}]`: `alive` is whether the writer runs, so a hung one reads `alive: true, stalled: true`.
+
+### The status file
+
+`--json` prints the file as it is. Every operation (`build`, `learn`, `experience`) carries the same core; `build` adds its campaign payload. Fields appear as they are first written, so a reader treats each as optional.
+
+| Field | What it holds |
+|-------|---------------|
+| `operation` | `build`, `learn` or `experience` |
+| `phases` | The operation's phases in order. Build: `setup`, `harness_setup`, `lens_planning`, `ideation`, `implementation`, `evaluation`, `verification`, `feedback`. Learn: `harvest`, `mine`, `exam`, `lesson`, `push`. Experience (an ingest): `ingest`, `merge` |
+| `state` | `starting` (preparing, for a build the `setup` phase), `running`, `done` or `failed` |
+| `phase`, `phase_started_at` | The current phase and when it began |
+| `pid`, `pid_started` | The writing process and the kernel's start stamp for it. `kapso watch` reports `DEAD` when it is gone, asked of the kernel on Linux and macOS, including when the pid now belongs to a later process. On other systems the heartbeat is the only signal, so a killed operation reads as running until it goes stale |
+| `started_at`, `heartbeat_at`, `finished_at` | Timestamps, UTC |
+| `heartbeat_seconds` | The writer's beat; `STALLED` after three missed beats, which a suspended process or a sleeping laptop also does |
+| `recent` | The last ten human-readable lines |
+| `error` | The failure, when `state` is `failed` |
+| `budget` | Build: `{elapsed_min, total_min}`, the time dial |
+| `iteration` | Build: the iteration in progress |
+| `best`, `last` | Build: `{score, node}` of the best and the latest candidate |
+| `stopped_reason`, `stop_detail` | Build, at the end: why the campaign stopped |
+| `requests` | Build, when `stopped_reason` is `waiting_for_user`: the open inbox requests |
+| `platform_budget` | Build, with cost-aware selection on: `{used, budget, unit, refused}` |
+| `harness`, `harness_setup` | Build: `{name, version, hash, source}` of the harness, `null` without one, from the first write; `{prepared}` once the setup session ran |
+| `experience` | Build: the sources the campaign is served, each `{reference, kind, resolved, head, provenance, scope}`; empty when nothing was loaded |
+| `trajectory_id`, `bank_head_before`, `cards` | Learn: what is being learned and what the lesson changed |
+
+## kapso trace
+
+Reads a campaign's record after the fact and lays it out section by section: the header, every attempt with its sessions and runs (the hooks that fired, the delegates asked, the gates called, what each cost), the lessons served and which an attempt used, what was voided or rejected and on what evidence, the sessions that failed, the delivered candidate. A pure reader. See [Read the record](/docs/build/trace).
+
+| Argument | What it does | Default |
+|----------|--------------|---------|
+| `campaign` | The campaign directory a build wrote. **Required** | — |
+| `--branch` | Narrow the attempts to this branch, shown with its evidence in full | every attempt, compact |
+| `--json` | Print the trace as JSON, the keys pinned on [Read the record](/docs/build/trace#the-data) | off |
+
+```bash
+kapso trace ./campaign
+kapso trace ./campaign --branch generic_exp_1
+kapso trace ./campaign --json | jq '.delivered'
+```
+
+A campaign still running renders `partial` with the reason; a directory with no `.kapso/` inside is refused by name, exit 1; a branch no attempt ran on is refused naming the attempts.
+
+## kapso inbox
+
+What a paused campaign is waiting on you for, the reply that resumes it, and the note that tells a campaign something it did not ask. Inside a campaign directory every form acts on that campaign; elsewhere, name it first. See [the inbox](/docs/build/inbox).
+
+| Form | What it does |
+|------|--------------|
+| `kapso inbox [CAMPAIGN]` | The open requests, and the replies a failed resume did not deliver, of the campaign named, else of the one the current directory is inside, else of every registered campaign that is waiting |
+| `kapso inbox reply [CAMPAIGN] [ID] [NOTE]` | Record the reply and resume the campaign in the foreground. The id may be left out when one request is open or a failed resume left one to retry; an empty note means done, or on a retry keeps the reply |
+| `kapso inbox note [CAMPAIGN] TEXT` | Record a note for the campaign, the text as one quoted argument. Every ideation, implementation and judging session that starts afterwards reads every note; nothing is paused or resumed, and `kapso inbox [CAMPAIGN]` lists the notes below what is waiting. An empty note is refused |
+
+| Flag | What it does | Default |
+|------|--------------|---------|
+| `--json` | With the listing only: print what is waiting as data instead of text, a list with one entry per campaign, `{campaign, goal, waiting, awaiting_resume, notes}`. `waiting` holds the open requests as the status file carries them (`id`, `node`, `key`, `for`, `hit`, `tried`, `fix`, `next_steps`, `previous_reply`, `requested_at`), `awaiting_resume` the same plus `reply`, `notes` each note's `id`, `written_at` and `text`. A named campaign is listed even when nothing waits; with none named, only the campaigns that wait are. `reply` and `note` refuse it | off |
+| `--yes` | Store a reply or a note shaped like a credential anyway. Put it at the end of the line | off |
+| `--detach` | Check the reply here, then resume the campaign in a session of its own and return at once with the log and the `watch` command | off |
+| `--log` | Where a detached resume's output goes | `<campaign>.log`, beside the campaign directory |
+| `--config` | Config whose `inbox.registry` lists the campaigns | packaged `config.yaml` |
+
+```bash
+kapso inbox
+kapso inbox ./campaign
+kapso inbox --json
+kapso inbox reply 1 "added the key"
+kapso inbox reply ./campaign 1
+kapso inbox reply 1 "added the key" --detach
+kapso inbox note ./campaign "ticket 14 is fixed upstream, skip it"
+```
+
+## kapso report
+
+Renders a finished or running campaign as Markdown that pastes straight into a pull request, an issue or a team thread. It is a pure reader: it uses only the files and git history the campaign already holds, writes nothing into it and makes no model calls.
+
+| Argument | What it does | Default |
+|----------|--------------|---------|
+| `campaign` | Campaign directory. **Required** | — |
+| `-o`, `--output` | Write the report to this file instead of stdout | stdout |
+| `--json` | Print the summary, deliverable, leaderboard, outcomes and human input as data instead of Markdown: `{goal, state, as_of, iterations, elapsed_minutes, model_spend_usd, budget, deliverable, leaderboard, outcomes, human_input}`. `budget` holds the launch's `experiments`, `minutes` and `usd`, each `null` when not set; `deliverable` is `null` until a candidate is scored and carries its external metrics; `platform_cost` and a leaderboard row's `cost` appear only when cost-aware selection is on. The lineage and the diff stats stay Markdown only | off |
+| `--top` | How many candidates the leaderboard and the diff section list | `report.leaderboard_size` (`5`) |
+| `--config` | Config whose `report.leaderboard_size` sets the default | packaged `config.yaml` |
+
+The report has seven sections:
+
+| Section | Contents |
+|---------|----------|
+| Summary | The brief's objective, the state and stop reason, iterations, elapsed time and model spend against the launch's budgets when they were set, and platform cost when [cost-aware selection](/docs/evolve/cost-aware-selection) is on |
+| Deliverable | The candidate the campaign delivers, its branch, its score and any external evaluator metrics |
+| Leaderboard | The top scored candidates in the campaign's own ranking, so a minimised metric and cost-aware selection order it as the campaign does, with each one's score, platform cost when cost is on, parent, branch and idea |
+| Lineage | The campaign tree, as the status view draws it |
+| What changed | `git diff --stat` of each leaderboard candidate against its parent branch |
+| Human input | Every [inbox](/docs/build/inbox) request, its state and the reply that answered it, with line breaks folded into one table row |
+| Outcomes | How many candidates ran, were scored, failed, were integrity-flagged and were cost-refused |
+
+A directory without a run checkpoint or a status file fails with an explicit error, and a corrupt state file raises.
+
+```bash
+kapso report ./campaign
+kapso report ./campaign -o report.md
+kapso report ./campaign --top 10
+kapso report ./campaign --json
+```
+
+## kapso compare
+
+Sets two campaigns side by side, for the question every re-run asks: did the one thing I changed (a harness, a model, an experience source, a budget) help. Like `kapso report` it is a pure reader: it uses only each campaign's run checkpoint and status file, writes nothing into either and makes no model calls.
+
+| Argument | What it does | Default |
+|----------|--------------|---------|
+| `campaign_a` | The first campaign directory, called A. **Required** | n/a |
+| `campaign_b` | The second campaign directory, called B. **Required** | n/a |
+| `-o`, `--output` | Write the comparison to this file instead of stdout | stdout |
+| `--json` | Print the comparison as data: `{a, b, comparability: {blockers, warnings}, verdict: {winner, reason}}`, each side carrying the facts the tables show and `progress`, the best score so far after each candidate | off |
+
+The comparison has four sections:
+
+| Section | Contents |
+|---------|----------|
+| Comparability | What stands between the two scores and a fair comparison. A **blocker** is a different scoring direction or a different registered evaluator, and it withholds the verdict. A **warning** is a different goal, or no registered evaluator on either side, and is left to the reader |
+| Summary | State, iterations, elapsed minutes, model spend, candidates, scored, failed, direction, and the delivered score and branch, one column per campaign. The delivered node is the one `kapso report` shows |
+| Verdict | The better delivered score in the campaigns' own direction and by how much, with what each campaign spent. `not comparable` when a blocker was found, `no verdict` when a campaign has no scored candidate, and a tie when the scores are equal |
+| Progress | The best score so far after each candidate that improved either campaign's best, so a reader sees which search converged faster and not only which ended higher |
+
+A directory without a run checkpoint or a status file fails with an explicit error, a corrupt state file raises, and so does naming the same campaign twice.
+
+```bash
+kapso compare ./baseline ./with-harness
+kapso compare ./baseline ./with-harness -o compare.md
+kapso compare ./baseline ./with-harness --json
+```
+
+## kapso doctor
+
+Reports the requirements your **effective config** implies, and exits non-zero when a required item is missing. The first line names the layers a run uses and what your file sets: `config: packaged defaults + kapso-config.yaml (overrides: search_strategy.params.host, hosts.codex.model)`.
+
+| Argument | What it does | Default |
+|----------|--------------|---------|
+| `verb` | Narrow the report to `build`, `learn`, `deploy` or `experience` (what an ingest needs) | union of all four |
+| `--models` | Live-probe each configured CLI and model pair, spending a few one-token calls | off |
+| `--json` | Print the report as data: `{scope, version, kapso, python, config_path, config, overrides, ok, requirements: [{label, ok, required, origin, fix, detail}]}`, `config` the effective config and `overrides` the dotted paths your file sets; the exit code is the text form's | off |
+| `--show-config` | Print the effective config, the packaged defaults with your file over them, as YAML, and exit | off |
+| `--config` | Your override file, layered over the packaged config | the packaged defaults |
+
+```bash
+kapso doctor
+kapso doctor build
+kapso doctor build --models
+kapso doctor build --json | jq '.requirements[] | select(.ok | not)'
+kapso doctor --config kapso-config.yaml --show-config
+```
+
+See [How do I check my setup?](/docs/installation#how-do-i-check-my-setup) for the output format and what each marker means.
+
+## kapso-mcp
+
+A stdio MCP server for the coding-agent session you work in: the gates Kapso's own sessions get, configured from where the session runs, and the campaign verbs as tools. Not a `kapso` subcommand but a second executable, so a host can name it in a static MCP file; [the plugin](/docs/coding-agent-skills) names it for Claude Code.
+
+| Flag | What it does | Default |
+|------|--------------|---------|
+| `--experience` | Comma-separated sources to serve, in the forms `kapso experience list` shows (`mine`, `mine:all`, a bank path or git reference, an index name); a bank mounts the `bank` gate, an index the `idea` and `code` gates. Explicit, so strict: a source that does not exist refuses; an empty string loads nothing | the config's `experience.session_sources` (empty as packaged); a listed source that does not exist leaves its gate off, named in the instructions |
+| `--harness` | The harness the session works under (a name, a path or a git reference): its name is the coordinate `mine` serves cards by | `none` |
+| `--config` | Config whose experience, bank and embedding settings apply, and the one the campaign tools pass to the verbs | `kapso-config.yaml` at the repository root when there is one, else the packaged `config.yaml` |
+| `--root` | The directory the session works in | the current directory |
+
+The `campaign` gate always rides: `kapso_build_start` launches a campaign detached and returns its receipt, `kapso_status` reads one as `kapso watch --json` prints it, `kapso_stop` ends one; the tools refuse without `kapso` on PATH and inside a campaign directory, and a campaign's own sessions never get them. `research`, `repo_memory` and `experiment_history` ride by what the directory holds. The server prints its version and config line on start, names every gate left off on stderr and in its instructions with the reason, and connects whatever is off; the intro naming the loaded sources opens those instructions, so the session sees what it is served on connect.
+
+```bash
+claude mcp add kapso -- kapso-mcp --experience mine
+codex mcp add kapso -- kapso-mcp --experience mine
+kapso-mcp --harness ./harness --experience mine,org-x --config kapso-config.yaml
+```
+
+`kapso-mcp --version` prints the version it serves, as `kapso --version` does; the setup skill reads both to tell one install from two.
+
+A gate that cannot be served is named on stderr with its reason; see [Use the gates from your own coding agent](/docs/evolve/mcp-gates#use-the-gates-from-your-own-coding-agent).
+
+## Related
+
+<CardGroup cols={2}>
+  <Card title="Python API" icon="code" href="/docs/reference/kapso-api">
+    The same operations from Python
+  </Card>
+  <Card title="Configuration" icon="gear" href="/docs/reference/configuration">
+    Every key in config.yaml
+  </Card>
+</CardGroup>
+
+Related pages: [Python API](/docs/reference/kapso-api) · [Configuration](/docs/reference/configuration) · [Python API](/docs/reference/kapso-api)
+
+Kapso is an open-source engine by [Leeroo](https://leeroo.com) that runs experiments toward an objective, deploys the best solution and learns from every run. Source code: [github.com/Leeroo-AI/kapso](https://github.com/Leeroo-AI/kapso) · Install: `pip install leeroo-kapso` · Every page as plain text: [llms.txt](https://docs.leeroo.com/llms.txt).

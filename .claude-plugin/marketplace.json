@@ -1,0 +1,16 @@
+{
+  "name": "kapso",
+  "description": "Kapso runs experiments toward an objective, deploys the best solution and learns from every run: the plugin that runs it from your coding agent",
+  "owner": {
+    "name": "Leeroo",
+    "url": "https://leeroo.com"
+  },
+  "plugins": [
+    {
+      "name": "kapso",
+      "source": "./plugin",
+      "description": "Set up Kapso, state an objective with its evaluation, launch and follow the experiments, review and deploy the result, learn from the run, author a harness",
+      "category": "development"
+    }
+  ]
+}

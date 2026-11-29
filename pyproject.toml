@@ -1,0 +1,146 @@
+[build-system]
+requires = ["setuptools>=45", "wheel", "setuptools_scm[toml]>=6.2"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "leeroo-kapso"
+version = "0.9.6"
+description = "An engine that runs experiments, deploys the best solution and learns from every run: smart experimentation, learning, deployment and domain adaptation through harnesses"
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [
+    {name = "Leeroo Team", email = "alireza@leeroo.com"}
+]
+license = {text = "MIT"}
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+keywords = ["experimentation", "autoresearch", "ai-agents", "machine-learning", "deployment", "continual-learning", "harness", "llm"]
+
+# Core dependencies — deliberately lean (onboarding audit 2026-08-26):
+# inference runs through the npm coding-agent CLIs, so the pip core is
+# config/orchestration + the embedding path + the KG clients. The aider
+# adapter moved to an optional extra: it blocked Python 3.13 installs
+# outright (no py3.13 aider-chat release) and carried most of a 777MB
+# footprint for an agent no production mode uses.
+dependencies = [
+    "GitPython",
+    # Embeddings only since the CLI-inference conversion (2026-08-26);
+    # the old reasoning_effort pin rationale died with the completion path.
+    "litellm==1.75.0",
+    "PyYAML",
+    "python-dotenv",
+    # MCP SDK — required by kapso.gated_mcp (gate server + all gates).
+    # <2 is load-bearing: mcp 2.0 removed the 1.x low-level Server decorator
+    # API (Server.list_tools et al.), and an unpinned box install pulled 2.0.0
+    # — the gate server then crashed at startup in EVERY box session while
+    # dev (1.26.0) kept passing. Found 2026-08-03; migrate server.py to the
+    # 2.x API before lifting the ceiling.
+    "mcp>=1.9,<2",
+    "neo4j",
+    # Vector database for the knowledge-base KG search (kg_graph_search); the
+    # experiment store no longer uses it (embeddings live in its JSON store).
+    "weaviate-client>=4.0.0",
+    # Token-count cap for embedding inputs (core/llm.py create_embedding)
+    "tiktoken",
+    # OpenAI embeddings API
+    "openai>=1.0.0",
+    # Google Vertex AI embeddings (kg_graph_search embedding_provider "vertex"):
+    # Application Default Credentials + an authorized HTTP session.
+    "google-auth[requests]>=2.0",
+    # HTTP from the engine's own code (the handles, the inbox, the
+    # embeddings; it arrived only transitively before, through google-auth).
+    "requests>=2.28",
+    # The text of a paper for `kapso experience add --paper`.
+    "pypdf>=4.0",
+]
+
+[project.optional-dependencies]
+# The aider adapter (legacy; requires Python <3.13). Its pinned deps
+# (litellm, openai, cffi) conflict with openhands and browser-use — do
+# not install those in the same environment.
+aider = [
+    "aider-chat>=0.35.0",
+    # cffi<2 pin aider needs; kept beside it so the core stays unpinned.
+    "cryptography<46.0.0",
+]
+mle = [
+    "neo4j",
+    "openai",
+    # mlebench installed separately (requires git lfs)
+]
+ale = [
+    # ale-bench installed separately (requires docker setup)
+]
+# deploy() targets: what the engine's own scripts for each cloud target
+# need in its interpreter (the docker target drives the docker CLI and
+# needs no package; the deployment session installs what the *solution*
+# needs).
+modal = [
+    "modal>=1.0",
+]
+bentoml = [
+    "bentoml>=1.3",
+]
+langgraph = [
+    "langgraph-cli>=0.1",
+    "langgraph-sdk>=0.1",
+]
+dev = [
+    "pytest>=7.0.0",
+    "pytest-cov>=4.0.0",
+    "black>=23.0.0",
+    "flake8>=6.0.0",
+    # benchmarks/relbench and its tests
+    "numpy",
+    "pandas",
+]
+
+[project.scripts]
+kapso = "kapso.cli:main"
+# The MCP server for a host session (the engineer's own coding-agent
+# session): `claude mcp add kapso -- kapso-mcp`. A console script so the
+# host runs it on the interpreter Kapso is installed in, never a bare
+# `python` from PATH.
+kapso-mcp = "kapso.gated_mcp.host_session:main"
+expert-mle = "benchmarks.mle.runner:main"
+expert-ale = "benchmarks.ale.runner:main"
+expert-relbench = "benchmarks.relbench.runner:main"
+
+[project.urls]
+Homepage = "https://leeroo.com"
+Documentation = "https://docs.leeroo.com/docs"
+Quickstart = "https://docs.leeroo.com/docs/quickstart"
+Benchmarks = "https://docs.leeroo.com/docs/benchmarks/mle-bench"
+"Docs in your coding agent" = "https://docs.leeroo.com/docs/agent-access"
+Changelog = "https://github.com/Leeroo-AI/kapso/releases"
+Repository = "https://github.com/leeroo-ai/kapso"
+Issues = "https://github.com/leeroo-ai/kapso/issues"
+
+# namespaces=true because benchmarks/ has no __init__.py files (PEP 420);
+# without packaging it, the expert-* console scripts crash with
+# ModuleNotFoundError in any pip-installed environment.
+[tool.setuptools.packages.find]
+where = ["src", "."]
+include = ["kapso*", "benchmarks*"]
+# posttrain is untracked (see .gitignore); without this the build sweeps
+# it off a developer's disk and ships what the repo withholds.
+exclude = ["benchmarks.posttrain*"]
+namespaces = true
+
+[tool.setuptools.package-data]
+"*" = ["*.txt", "*.json", "*.yaml", "*.yml", "*.md"]
+# The bundled harnesses: whole directories (pages, skills, servers, hooks),
+# not only the extensions above; the engine's own hooks, script beside
+# each hook.json.
+"kapso.harness" = ["bundled/**/*", "engine_hooks/**/*"]
+# The bundled deployment targets: each a skill with its scripts.
+"kapso.deployment" = ["targets/**/*"]
