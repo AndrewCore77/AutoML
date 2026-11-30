@@ -100,8 +100,11 @@ class AutonomousTest(unittest.TestCase):
                 errors, _ = worker.refresh(db, args, "token", post=post)
                 self.assertEqual(errors, 0)
                 self.assertEqual(db.execute("SELECT deep_done FROM queue").fetchone()[0], 1)
+                self.assertEqual(len(uploads), 0)
+                self.assertEqual(worker.deliver(db, args.server, "token", post), (1, True))
                 self.assertEqual(uploads[0]["claims"][0]["embedding"]["model"], "embeddinggemma")
                 worker.refresh(db, args, "token", post=post)
+                self.assertEqual(worker.deliver(db, args.server, "token", post), (0, None))
             self.assertEqual(len(uploads), 1)
             db.close()
 
@@ -130,6 +133,7 @@ class AutonomousTest(unittest.TestCase):
                      patch.object(worker, "read_full_text", return_value=(QUOTE, claim["source"])), \
                      patch.object(worker, "extract", return_value=[claim]):
                     worker.refresh(db, args, "token", get=lambda *a, **k: {**PAPER, "title": "Detailed title"}, post=post)
+                worker.deliver(db, args.server, "token", post)
                 self.assertEqual(uploads[0]["claims"], [claim])
                 self.assertEqual(db.execute("SELECT deep_done FROM queue").fetchone()[0], 1)
                 db.close()
@@ -185,6 +189,7 @@ class AutonomousTest(unittest.TestCase):
                  patch.object(worker, "extract", side_effect=resumed), \
                  patch.object(worker, "catalog_details", return_value=True):
                 worker.refresh(db, args, "token", post=post)
+            worker.deliver(db, args.server, "token", post)
             self.assertEqual(uploads[0]["claims"], [claim])
             db.close()
 
@@ -205,6 +210,63 @@ class AutonomousTest(unittest.TestCase):
             self.assertEqual(row["text_failures"], 1)
             self.assertIsNone(row["pending"])
             self.assertGreater(row["due"], 0)
+            db.close()
+
+    def test_indexing_continues_offline_and_backlog_delivers_after_reconnect(self):
+        with TemporaryDirectory() as tmp:
+            db = worker.open_state(Path(tmp) / "state.sqlite", "http://mac:8765", "")
+            second = {**PAPER, "id": "2601.01235", "title": "A newer ensemble", "publishedAt": "2026-01-03"}
+            with db:
+                for paper, seen in ((PAPER, "2026-01-02"), (second, "2026-01-03")):
+                    db.execute("INSERT INTO queue(id,hf,seen,relevant,topics,priority) VALUES(?,?,?,?,?,?)",
+                               (paper["id"], worker.encoded(paper), seen, 1, "[]", 20))
+            args = Namespace(server="http://mac:8765", ollama="http://localhost:11434",
+                             days=1, date=None, limit=2, embed_model="", llm_model="qwen3.5:4b",
+                             max_passages=8, budget_minutes=5)
+            claim = {"kind": "method", "text": QUOTE, "quote": QUOTE, "passage": QUOTE,
+                     "source": "https://arxiv.org/abs/2601.01234", "section": "Method"}
+            read_order = []
+            def read(identifier):
+                read_order.append(identifier)
+                return QUOTE * 30, claim["source"]
+            with patch.object(worker, "discover", return_value=0), \
+                 patch.object(worker, "catalog_details", return_value=True), \
+                 patch.object(worker, "read_full_text", side_effect=read), \
+                 patch.object(worker, "extract", return_value=[claim]):
+                worker.refresh(db, args, "token", post=lambda *a, **k: self.fail("Mac called during indexing"))
+            self.assertEqual(read_order, [second["id"], PAPER["id"]])
+            self.assertEqual(db.execute("SELECT count(*) FROM queue WHERE pending IS NOT NULL").fetchone()[0], 2)
+            retained = db.execute("SELECT id,pending FROM queue ORDER BY id").fetchall()
+            def disconnected(*a, **kw):
+                self.assertLessEqual(kw["timeout"], 5)
+                self.assertEqual(kw["retries"], 1)
+                raise OSError("Mac offline")
+            self.assertEqual(worker.deliver(db, args.server, "token", disconnected), (0, False))
+            self.assertEqual([r["pending"] for r in db.execute("SELECT pending FROM queue ORDER BY id")],
+                             [r["pending"] for r in retained])
+            with db:
+                db.execute("UPDATE queue SET due=0 WHERE id=?", (PAPER["id"],))
+                changed = {**PAPER, "title": "Updated while Mac is offline"}
+                db.execute("UPDATE queue SET hf=? WHERE id=?", (worker.encoded(changed), PAPER["id"]))
+            with patch.object(worker, "discover", return_value=0), \
+                 patch.object(worker, "catalog_details", return_value=True):
+                worker.refresh(db, args, "token", post=lambda *a, **k: self.fail("Mac called during indexing"))
+            self.assertEqual([r["pending"] for r in db.execute("SELECT pending FROM queue ORDER BY id")],
+                             [r["pending"] for r in retained])
+            with db:
+                db.execute("UPDATE queue SET retry_at=0")
+            delivered = []
+            def online(url, payload, **kw):
+                delivered.append(payload["arxiv_id"])
+                return {"arxiv_id": payload["arxiv_id"]}
+            self.assertEqual(worker.deliver(db, args.server, "token", online), (2, True))
+            self.assertEqual(set(delivered), {PAPER["id"], second["id"]})
+            self.assertEqual(db.execute("SELECT count(*) FROM queue WHERE pending IS NOT NULL").fetchone()[0], 0)
+            self.assertEqual(worker.deliver(db, args.server, "token", online), (0, None))
+            with patch.object(worker, "discover", return_value=0), \
+                 patch.object(worker, "catalog_details", return_value=True):
+                worker.refresh(db, args, "token", post=lambda *a, **k: self.fail("Mac called during indexing"))
+            self.assertEqual(db.execute("SELECT count(*) FROM queue WHERE pending IS NOT NULL").fetchone()[0], 1)
             db.close()
 
 

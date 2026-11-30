@@ -2,6 +2,8 @@ from argparse import Namespace
 from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import threading
+import time
 import unittest
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlparse
@@ -50,15 +52,34 @@ class SourcesTest(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             db = worker.open_state(Path(tmp) / "state.sqlite", "test", None)
             with db:
-                db.execute("INSERT INTO settings VALUES('last_day','2026-01-01')")
+                db.execute("INSERT INTO settings VALUES('backfill_day','2026-01-03')")
             def fail(day, get):
                 if day == "2026-01-03":
                     raise ValueError("Partial upstream")
                 return [PAPER]
             with patch.object(worker, "daily_records", fail), self.assertRaises(ValueError):
                 worker.discover(db, date(2026, 1, 10), 2, None)
-            self.assertEqual(db.execute("SELECT v FROM settings WHERE k='last_day'").fetchone()[0], "2026-01-02")
+            self.assertEqual(db.execute("SELECT v FROM settings WHERE k='backfill_day'").fetchone()[0], "2026-01-03")
             self.assertEqual(db.execute("SELECT count(*) FROM queue").fetchone()[0], 1)
+            db.close()
+
+    def test_newest_cohorts_first_and_backfill_cursor_survives_restart(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "state.sqlite"
+            db = worker.open_state(path, "test", None)
+            dates = []
+            def daily(day, get):
+                dates.append(day)
+                return []
+            with patch.object(worker, "daily_records", daily):
+                worker.discover(db, date(2026, 1, 10), 2, None)
+            self.assertEqual(dates, ["2026-01-10", "2026-01-09", "2026-01-08"])
+            db.close()
+            db = worker.open_state(path, "test", None)
+            dates.clear()
+            with patch.object(worker, "daily_records", daily):
+                worker.discover(db, date(2026, 1, 10), 2, None)
+            self.assertEqual(dates, ["2026-01-10", "2026-01-09", "2026-01-07"])
             db.close()
 
     def test_upload_replayed_from_outbox_after_disconnect(self):
@@ -69,13 +90,67 @@ class SourcesTest(unittest.TestCase):
                            (PAPER["id"], "{}", "", worker.encoded(src.paper_record(PAPER))))
             def fail(*args, **kw):
                 raise OSError("network unavailable")
-            with self.assertRaises(OSError):
-                worker.deliver(db, "test", "token", fail)
-            def ok(url, record, *, token):
+            self.assertEqual(worker.deliver(db, "test", "token", fail), (0, False))
+            self.assertIsNotNone(db.execute("SELECT pending FROM queue").fetchone()[0])
+            with db:
+                db.execute("UPDATE queue SET retry_at=0")
+            def ok(url, record, **kwargs):
+                token = kwargs["token"]
                 self.assertEqual(token, "token")
                 return {"arxiv_id": record["arxiv_id"]}
-            self.assertEqual(worker.deliver(db, "test", "token", ok), 1)
-            self.assertEqual(worker.deliver(db, "test", "token", ok), 0)
+            self.assertEqual(worker.deliver(db, "test", "token", ok), (1, True))
+            self.assertEqual(worker.deliver(db, "test", "token", ok), (0, None))
+            db.close()
+
+    def test_delivery_thread_recovers_without_indexer_restart(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "state.sqlite"
+            db = worker.open_state(path, "http://mac", None)
+            with db:
+                db.execute("INSERT INTO queue(id,hf,seen,pending) VALUES(?,?,?,?)",
+                           (PAPER["id"], "{}", "2026-01-02", worker.encoded(src.paper_record(PAPER))))
+            online = {"value": False}
+            def post(url, payload, **kw):
+                if not online["value"]:
+                    raise OSError("offline")
+                return {"arxiv_id": payload["arxiv_id"]}
+            stop, wakeup = threading.Event(), threading.Event()
+            status = {"connection": "checking", "delivered": 0}
+            thread = threading.Thread(target=worker.delivery_loop,
+                                      args=(str(path), "http://mac", "token", stop, wakeup, status, post))
+            thread.start()
+            try:
+                until = time.monotonic() + 2
+                while status["connection"] != "offline" and time.monotonic() < until:
+                    time.sleep(0.01)
+                self.assertEqual(status["connection"], "offline")
+                self.assertIsNotNone(db.execute("SELECT pending FROM queue").fetchone()[0])
+                with db:
+                    db.execute("UPDATE queue SET retry_at=0")
+                online["value"] = True
+                wakeup.set()
+                until = time.monotonic() + 2
+                while status["delivered"] != 1 and time.monotonic() < until:
+                    time.sleep(0.01)
+                self.assertEqual(status, {"connection": "online", "delivered": 1})
+                self.assertIsNone(db.execute("SELECT pending FROM queue").fetchone()[0])
+            finally:
+                stop.set()
+                wakeup.set()
+                thread.join(timeout=2)
+                db.close()
+
+    def test_embedding_model_change_keeps_undelivered_package(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "state.sqlite"
+            db = worker.open_state(path, "http://mac", "embeddinggemma")
+            pending = worker.encoded(src.paper_record(PAPER))
+            with db:
+                db.execute("INSERT INTO queue(id,hf,seen,relevant,pending) VALUES(?,?,?,?,?)",
+                           (PAPER["id"], "{}", "2026-01-02", 1, pending))
+            db.close()
+            db = worker.open_state(path, "http://mac", "new-embedding-model")
+            self.assertEqual(db.execute("SELECT pending FROM queue").fetchone()[0], pending)
             db.close()
 
     def test_full_text_chunks_and_verbatim_filter(self):

@@ -24,7 +24,7 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def request(url, payload=None, *, token=None, plain=False, with_headers=False, timeout=45):
+def request(url, payload=None, *, token=None, plain=False, with_headers=False, timeout=45, retries=4):
     global _last_catalog_request
     headers = {"User-Agent": "Experience/1.0 (ML research index)", "Accept": "text/plain" if plain else "application/json"}
     if token:
@@ -34,7 +34,7 @@ def request(url, payload=None, *, token=None, plain=False, with_headers=False, t
         headers["Content-Type"] = "application/json"
         data = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
     opener = build_opener(NoRedirect()).open if token else urlopen
-    for attempt in range(4):
+    for attempt in range(retries):
         try:
             if url.startswith(PWC + "/"):
                 wait = 1.05 - (time.monotonic() - _last_catalog_request)
@@ -48,14 +48,14 @@ def request(url, payload=None, *, token=None, plain=False, with_headers=False, t
                 body = raw.decode("utf-8") if plain else json.loads(raw)
                 return (body, response.headers) if with_headers else body
         except HTTPError as exc:
-            if exc.code not in (408, 429, 500, 502, 503, 504) or attempt == 3:
+            if exc.code not in (408, 429, 500, 502, 503, 504) or attempt == retries - 1:
                 raise
             retry = exc.headers.get("Retry-After", "0")
             if retry.isdigit() and int(retry) > 120:
                 raise  # Persisted work is eligible for a later cycle.
             delay = int(retry) if retry.isdigit() else 0
         except (URLError, TimeoutError, ConnectionError, HTTPException) as exc:
-            if attempt == 3:
+            if attempt == retries - 1:
                 raise OSError(f"Request to {urlparse(url).hostname} failed: {exc}") from exc
             delay = 0
         time.sleep(max(delay, 2 ** attempt) + random.random())

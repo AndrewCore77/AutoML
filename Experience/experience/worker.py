@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import sqlite3
 import sys
+import threading
 import time
 from urllib.error import HTTPError
 from urllib.parse import quote, urlencode
@@ -68,23 +69,24 @@ def open_state(path, server, embed_model):
         db.execute("INSERT OR IGNORE INTO settings VALUES('target',?)", (server,))
         previous = db.execute("SELECT v FROM settings WHERE k='model'").fetchone()
         if previous and previous[0] != (embed_model or ""):
-            db.execute("UPDATE queue SET due=0, pending=NULL, deep_done=0 WHERE relevant IS NOT 0")
+            db.execute("UPDATE queue SET due=0, deep_done=0 WHERE relevant IS NOT 0")
         db.execute("INSERT OR REPLACE INTO settings VALUES('model',?)", (embed_model or "",))
     return db
 
 
 def discover(db, today, days, requested, get=request):
     if requested:
-        start = end = requested
+        cohorts = [requested]
     else:
-        last = db.execute("SELECT v FROM settings WHERE k='last_day'").fetchone()
-        start = today - timedelta(days=days - 1)
-        if last:
-            start = min(start, date.fromisoformat(last[0]) + timedelta(days=1))
-        end = today
+        # Always poll newest cohorts first. Persist a separate cursor for the historical sweep.
+        cohorts = [today - timedelta(days=offset) for offset in range(days)]
+        cursor = db.execute("SELECT v FROM settings WHERE k='backfill_day'").fetchone()
+        older = date.fromisoformat(cursor[0]) if cursor else today - timedelta(days=days)
+        if older > date.min and older < today - timedelta(days=days - 1):
+            cohorts.append(older)
     count = 0
-    while start <= end:
-        stamp = start.isoformat()
+    for day in cohorts:
+        stamp = day.isoformat()
         discovered = daily_records(stamp, get)
         with db:
             for paper in discovered:
@@ -98,11 +100,13 @@ def discover(db, today, days, requested, get=request):
                     relevant=CASE WHEN queue.hf<>excluded.hf THEN NULL ELSE queue.relevant END,
                     hf=excluded.hf, seen=MAX(queue.seen,excluded.seen)""",
                            (base_id(kept["id"]), encoded(kept), stamp, bool(requested)))
+            if not requested and day == cohorts[-1] and day < today - timedelta(days=days - 1):
+                previous = (day - timedelta(days=1)).isoformat() if day > date.min else date.min.isoformat()
+                db.execute("INSERT OR REPLACE INTO settings VALUES('backfill_day',?)", (previous,))
             if not requested:
                 db.execute("""INSERT INTO settings VALUES('last_day',?) ON CONFLICT(k)
                               DO UPDATE SET v=MAX(settings.v,excluded.v)""", (stamp,))
         count += len(discovered)
-        start += timedelta(days=1)
     return count
 
 
@@ -167,37 +171,66 @@ def batches(record):
         yield item
 
 
-def deliver(db, server, token, post=request):
-    total = 0
-    for row in db.execute("SELECT id,pending FROM queue WHERE pending IS NOT NULL AND retry_at<=? ORDER BY id",
-                          (time.time(),)).fetchall():
+def deliver(db, server, token, post=request, limit=4, timeout=5):
+    """Drain a small bounded batch; a failed connection never escapes into indexing."""
+    total, connected = 0, None
+    rows = db.execute("SELECT id,pending FROM queue WHERE pending IS NOT NULL AND retry_at<=? "
+                      "ORDER BY seen DESC,id LIMIT ?", (time.time(), limit)).fetchall()
+    for row in rows:
         try:
             for batch in batches(json.loads(row["pending"])):
-                response = post(server + "/v1/ingest", batch, token=token)
+                response = post(server + "/v1/ingest", batch, token=token, timeout=timeout, retries=1)
                 if not isinstance(response, dict) or response.get("arxiv_id") != row["id"]:
                     raise ValueError("Graph server did not acknowledge the expected arXiv ID")
-        except HTTPError as exc:
-            if exc.code not in (400, 413, 422):
-                raise
-            print(f"{row['id']}: server rejected this record ({exc.code}); retained for retry", file=sys.stderr)
+        except (OSError, ValueError, KeyError) as exc:
+            connected = isinstance(exc, HTTPError) and exc.code in (400, 413, 422)
+            delay = 3600 if connected else 15
             with db:
-                db.execute("UPDATE queue SET retry_at=? WHERE id=?", (time.time() + 3600, row["id"]))
-            continue
+                db.execute("UPDATE queue SET retry_at=? WHERE id=? AND pending=?",
+                           (time.time() + delay, row["id"], row["pending"]))
+            log(f"Mac unavailable or rejected {row['id']}: {exc}; pending package retained")
+            break
         with db:
-            db.execute("UPDATE queue SET delivered=?,pending=NULL,deep_done=CASE WHEN ? THEN 1 ELSE deep_done END WHERE id=? AND pending=?",
-                       (digest(row["pending"]), bool(json.loads(row["pending"]).get("claims")), row["id"], row["pending"]))
+            db.execute("UPDATE queue SET delivered=?,pending=NULL,retry_at=0,due=0,"
+                       "deep_done=CASE WHEN ? THEN 1 ELSE deep_done END WHERE id=? AND pending=?",
+                       (digest(row["pending"]), bool(json.loads(row["pending"]).get("claims")),
+                        row["id"], row["pending"]))
         total += 1
-    return total
+        connected = True
+    return total, connected
 
 
-def refresh(db, args, token, get=request, post=request):
+def delivery_loop(state_path, server, token, stop, wakeup, status, post=request):
+    db = sqlite3.connect(state_path, timeout=5)
+    db.row_factory = sqlite3.Row
+    try:
+        backoff = 5
+        while not stop.is_set():
+            try:
+                sent, connected = deliver(db, server, token, post)
+                pending = db.execute("SELECT count(*) FROM queue WHERE pending IS NOT NULL").fetchone()[0]
+            except Exception as exc:
+                sent, connected, pending = 0, False, -1
+                log(f"Delivery loop error: {exc}; pending packages retained")
+            if connected is not None:
+                status["connection"] = "online" if connected else "offline"
+            status["delivered"] += sent
+            if sent or connected is False:
+                log(f"Delivery: connection={status['connection']} delivered={status['delivered']} pending={pending}")
+            backoff = min(backoff * 2, 300) if connected is False else 5
+            wakeup.wait(backoff if status["connection"] == "offline" else 5 if pending else 30)
+            wakeup.clear()
+    finally:
+        db.close()
+
+
+def refresh(db, args, token, get=request, post=request, delivery_status=None, wakeup=None):
     now = time.time()
     started_cycle = time.monotonic()
     budget_seconds = getattr(args, "budget_minutes", 60) * 60
     deadline = started_cycle + budget_seconds
     classification_deadline = started_cycle + min(budget_seconds * 0.25, 300)
     today = datetime.now(timezone.utc).date()
-    sent = deliver(db, args.server, token, post)
     errors = 0
     try:
         found = discover(db, today, args.days, args.date, get)
@@ -226,8 +259,9 @@ def refresh(db, args, token, get=request, post=request):
             with db:
                 db.execute("UPDATE queue SET due=? WHERE id=?", (now + 3600, row["id"]))
             errors += 1
-    rows = db.execute("SELECT * FROM queue WHERE due<=? AND relevant=1 ORDER BY priority DESC,seen DESC,id LIMIT ?",
+    rows = db.execute("SELECT * FROM queue WHERE due<=? AND relevant=1 ORDER BY seen DESC,priority DESC,id LIMIT ?",
                       (now, args.limit)).fetchall()
+    processed = 0
     for row in rows:
         if time.monotonic() + 5 >= deadline:
             break
@@ -323,19 +357,20 @@ def refresh(db, args, token, get=request, post=request):
         record["relations"] = list({encoded(edge): edge for edge in record["relations"]}.values())
         payload = encoded(record)
         with db:
-            db.execute("UPDATE queue SET due=?,pending=? WHERE id=?",
-                       (due, payload if digest(payload) != row["delivered"] else None, row["id"]))
-        sent += deliver(db, args.server, token, post)
-        if record.get("claims") and db.execute("SELECT pending FROM queue WHERE id=?", (row["id"],)).fetchone()[0] is None:
-            with db:
-                db.execute("UPDATE queue SET deep_done=1 WHERE id=?", (row["id"],))
+            db.execute("UPDATE queue SET due=?,pending=CASE WHEN pending IS NULL AND ?<>COALESCE(delivered,'') "
+                       "THEN ? ELSE pending END,deep_done=CASE WHEN ? THEN 1 ELSE deep_done END WHERE id=?",
+                       (due, digest(payload), payload, bool(record.get("claims")), row["id"]))
+        if wakeup is not None:
+            wakeup.set()
+        processed += 1
         remaining_now = db.execute("SELECT count(*) FROM queue WHERE due<=? AND relevant IS NOT 0", (now,)).fetchone()[0]
         log(f"Finished {record['title']!r}: {time.monotonic()-started:.1f}s, "
             f"{len(record.get('claims', []))} claims, queue={remaining_now}")
-    remaining = db.execute("SELECT count(*) FROM queue WHERE due<=?", (now,)).fetchone()[0]
-    errors += db.execute("SELECT count(*) FROM queue WHERE pending IS NOT NULL AND retry_at>?", (now,)).fetchone()[0]
-    print(f"Discovered {found} entries; examined {len(rows)} papers; uploaded {sent}; due {remaining}; errors {errors}",
-          flush=True)
+    remaining = db.execute("SELECT count(*) FROM queue WHERE due<=? AND relevant IS NOT 0", (now,)).fetchone()[0]
+    pending = db.execute("SELECT count(*) FROM queue WHERE pending IS NOT NULL").fetchone()[0]
+    status = delivery_status or {"connection": "separate", "delivered": 0}
+    log(f"Cycle: discovered={found} processed={processed} pending={pending} "
+        f"delivered={status['delivered']} connection={status['connection']} due={remaining} errors={errors}")
     return errors, remaining
 
 
@@ -410,7 +445,8 @@ def main(argv=None):
     sync = sub.add_parser("sync", parents=[common], help="Discover recent HF papers and enrich from Papers with Code")
     sync.add_argument("--days", type=int, default=7, help="Rolling HF calendar days to revisit")
     sync.add_argument("--date", type=date.fromisoformat, help="Force rescan of one specific UTC cohort")
-    sync.add_argument("--state", default="honor-state.sqlite3")
+    sync.add_argument("--state", default=r"D:\AutoML\Experience\honor-state.sqlite3" if os.name == "nt"
+                      else "honor-state.sqlite3")
     sync.add_argument("--embed-model", default=os.getenv("EXPERIENCE_EMBED_MODEL", "embeddinggemma"))
     sync.add_argument("--limit", type=int, default=8, help="Maximum papers per cycle")
     sync.add_argument("--llm-model", default=os.getenv("EXPERIENCE_LLM_MODEL", "qwen3.5:4b"))
@@ -420,7 +456,7 @@ def main(argv=None):
     sync.add_argument("--num-predict", type=int, default=800, help="Maximum extraction tokens per passage")
     sync.add_argument("--classify-predict", type=int, default=180, help="Maximum classification tokens")
     sync.add_argument("--loop", action="store_true")
-    sync.add_argument("--interval", type=int, default=3600, help="Seconds between cycles")
+    sync.add_argument("--interval", type=int, default=300, help="Seconds between discovery cycles")
     history = sub.add_parser("embed-history", parents=[common], help="Embed a bounded batch from the host graph")
     history.add_argument("--model", required=True)
     history.add_argument("--limit", type=int, default=64, help="Maximum historical documents to embed")
@@ -454,17 +490,26 @@ def main(argv=None):
     if args.date and args.loop:
         parser.error("Use --date for one backfill, followed by sync --loop for regular updates")
     db = open_state(args.state, args.server, args.embed_model)
+    stop, wakeup = threading.Event(), threading.Event()
+    status = {"connection": "checking", "delivered": 0}
+    sender = threading.Thread(target=delivery_loop,
+                              args=(str(Path(args.state).expanduser()), args.server, token, stop, wakeup, status),
+                              name="experience-delivery", daemon=True)
+    sender.start()
     try:
         while True:
             try:
-                errors, remaining = refresh(db, args, token)
+                errors, remaining = refresh(db, args, token, delivery_status=status, wakeup=wakeup)
             except (OSError, ValueError, KeyError, RuntimeError) as exc:
                 print(f"Sync interrupted; work is retained in {args.state}: {exc}", file=sys.stderr)
                 errors, remaining = 1, 0
             if not args.loop:
                 return int(bool(errors))
-            time.sleep(min(30, args.interval) if remaining and not errors else args.interval)
+            stop.wait(min(30, args.interval) if remaining and not errors else args.interval)
     finally:
+        stop.set()
+        wakeup.set()
+        sender.join(timeout=6)
         db.close()
 
 
