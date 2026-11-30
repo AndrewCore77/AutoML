@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "automl-experience"
+version = "0.1.0"
+description = "Local LPWC scientific evidence retrieval and remote indexing for Kapso"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+fast = ["numpy>=1.24"]
+mcp = ["mcp>=1.9,<2"]
+
+[project.scripts]
+ml-experience = "experience.__main__:main"
+
+[tool.setuptools]
+packages = ["experience"]

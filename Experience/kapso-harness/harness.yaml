@@ -1,0 +1,9 @@
+schema_version: 1
+name: scientific-literature
+version: "1.0.0"
+description: Look up scientific evidence for ML experiments during ideation and implementation.
+modules:
+  ideation:
+    mcp_servers: [literature]
+  implementation:
+    mcp_servers: [literature]

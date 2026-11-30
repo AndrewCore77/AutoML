@@ -1,0 +1,327 @@
+"""Small, outbound-only Honor worker. Run python -m experience.worker --help."""
+
+from __future__ import annotations
+
+import argparse
+from datetime import date, datetime, timedelta, timezone
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import sqlite3
+import sys
+import time
+from urllib.error import HTTPError
+from urllib.parse import quote, urlencode
+
+from .deep_read import extract, read_markdown
+from .embedding import document_text
+from .paper_sources import HF, PWC, base_id, catalog_details, daily_records, http_url, paper_record, request
+
+DAY = 86400
+
+
+def encoded(value):
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def digest(value):
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def open_state(path, server, embed_model):
+    path = Path(path).expanduser()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(path, timeout=30)
+    db.row_factory = sqlite3.Row
+    db.execute("PRAGMA journal_mode=WAL")
+    db.executescript("""
+        CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY,v TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS queue(id TEXT PRIMARY KEY, hf TEXT NOT NULL, seen TEXT NOT NULL,
+            due REAL NOT NULL DEFAULT 0, delivered TEXT, pending TEXT, retry_at REAL NOT NULL DEFAULT 0);
+        CREATE INDEX IF NOT EXISTS queue_due ON queue(due,id);
+        CREATE TABLE IF NOT EXISTS vectors(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    """)
+    old = db.execute("SELECT v FROM settings WHERE k='target'").fetchone()
+    if old and old[0] != server:
+        db.close()
+        raise ValueError("Choose a separate --state file for this graph server")
+    with db:
+        db.execute("INSERT OR IGNORE INTO settings VALUES('target',?)", (server,))
+        previous = db.execute("SELECT v FROM settings WHERE k='model'").fetchone()
+        if previous and previous[0] != (embed_model or ""):
+            db.execute("UPDATE queue SET due=0, pending=NULL")
+        db.execute("INSERT OR REPLACE INTO settings VALUES('model',?)", (embed_model or "",))
+    return db
+
+
+def discover(db, today, days, requested, get=request):
+    if requested:
+        start = end = requested
+    else:
+        last = db.execute("SELECT v FROM settings WHERE k='last_day'").fetchone()
+        start = today - timedelta(days=days - 1)
+        if last:
+            start = min(start, date.fromisoformat(last[0]) + timedelta(days=1))
+        end = today
+    count = 0
+    while start <= end:
+        stamp = start.isoformat()
+        discovered = daily_records(stamp, get)
+        with db:
+            for paper in discovered:
+                kept = {k: paper[k] for k in ("id", "title", "summary", "publishedAt", "authors", "githubRepo",
+                                               "projectPage") if k in paper}
+                # Author avatars, upvotes and unrelated feed metadata should not trigger re-indexing.
+                kept["authors"] = [{"name": a["name"]} for a in kept.get("authors") or []
+                                   if isinstance(a, dict) and a.get("name")]
+                db.execute("""INSERT INTO queue(id,hf,seen) VALUES(?,?,?)
+                    ON CONFLICT(id) DO UPDATE SET due=CASE WHEN queue.hf<>excluded.hf OR ? THEN 0 ELSE due END,
+                    hf=excluded.hf, seen=MAX(queue.seen,excluded.seen)""",
+                           (base_id(kept["id"]), encoded(kept), stamp, bool(requested)))
+            if not requested:
+                db.execute("""INSERT INTO settings VALUES('last_day',?) ON CONFLICT(k)
+                              DO UPDATE SET v=MAX(settings.v,excluded.v)""", (stamp,))
+        count += len(discovered)
+        start += timedelta(days=1)
+    return count
+
+
+def embed_texts(texts, model, ollama, post):
+    response = post(ollama.rstrip("/") + "/api/embed", {"input": texts, "model": model}, timeout=300)
+    vectors = response["embeddings"]
+    if len(vectors) != len(texts):
+        raise ValueError("Ollama returned an unexpected embedding count")
+    for vector in vectors:
+        if not (isinstance(vector, list) and 0 < len(vector) <= 8192
+                and all(type(v) in (int, float) and math.isfinite(v) for v in vector) and any(vector)):
+            raise ValueError("Ollama returned an invalid embedding")
+    return vectors
+
+
+def embedding(record, model, ollama, db, post=request):
+    text = document_text(record["title"], record["abstract"])
+    key = digest(encoded([model, text]))
+    cached = db.execute("SELECT value FROM vectors WHERE key=?", (key,)).fetchone()
+    if cached:
+        return {"model": model, "vector": json.loads(cached[0])}
+    vector, = embed_texts([text], model, ollama, post)
+    with db:
+        db.execute("INSERT OR REPLACE INTO vectors VALUES(?,?)", (key, encoded(vector)))
+    return {"model": model, "vector": vector}
+
+
+def batches(record):
+    # The ingest endpoint accepts additive updates. Large benchmark papers can report thousands of scores.
+    base = {k: v for k, v in record.items() if k not in ("relations", "evaluations", "claims")}
+    groups = [(k, record.get(k, []), n) for k, n in (("relations", 250), ("evaluations", 100), ("claims", 40))]
+    for offset in range(max([1] + [(len(values) + n - 1) // n for _, values, n in groups])):
+        item = dict(base)
+        if offset:
+            item.pop("embedding", None)
+        for key, values, n in groups:
+            item[key] = values[offset * n:(offset + 1) * n]
+        yield item
+
+
+def deliver(db, server, token, post=request):
+    total = 0
+    for row in db.execute("SELECT id,pending FROM queue WHERE pending IS NOT NULL AND retry_at<=? ORDER BY id",
+                          (time.time(),)).fetchall():
+        try:
+            for batch in batches(json.loads(row["pending"])):
+                response = post(server + "/v1/ingest", batch, token=token)
+                if not isinstance(response, dict) or response.get("arxiv_id") != row["id"]:
+                    raise ValueError("Graph server did not acknowledge the expected arXiv ID")
+        except HTTPError as exc:
+            if exc.code not in (400, 413, 422):
+                raise
+            print(f"{row['id']}: server rejected this record ({exc.code}); retained for retry", file=sys.stderr)
+            with db:
+                db.execute("UPDATE queue SET retry_at=? WHERE id=?", (time.time() + 3600, row["id"]))
+            continue
+        with db:
+            db.execute("UPDATE queue SET delivered=?,pending=NULL WHERE id=? AND pending=?",
+                       (digest(row["pending"]), row["id"], row["pending"]))
+        total += 1
+    return total
+
+
+def refresh(db, args, token, get=request, post=request):
+    now = time.time()
+    today = datetime.now(timezone.utc).date()
+    sent = deliver(db, args.server, token, post)
+    errors = 0
+    try:
+        found = discover(db, today, args.days, args.date, get)
+    except (OSError, ValueError, KeyError) as exc:
+        print(f"Discovery incomplete: {exc}", file=sys.stderr)
+        found, errors = 0, 1
+    rows = db.execute("SELECT * FROM queue WHERE due<=? ORDER BY due,id LIMIT ?", (now, args.limit)).fetchall()
+    for row in rows:
+        try:
+            record = paper_record(json.loads(row["hf"]))
+        except (ValueError, TypeError, KeyError) as exc:
+            print(f"{row['id']}: invalid HF metadata; retained for refresh: {exc}", file=sys.stderr)
+            with db:
+                db.execute("UPDATE queue SET due=? WHERE id=?", (now + DAY, row["id"]))
+            errors += 1
+            continue
+        try:
+            catalogued = catalog_details(record, get)
+            if not catalogued:
+                # Same per-paper detail endpoint as the upstream HF importer. 404 can mean a delisted paper.
+                try:
+                    detail = get(f"{HF}/papers/{quote(row['id'], safe='')}")
+                except HTTPError as exc:
+                    if exc.code != 404:
+                        raise
+                else:
+                    if base_id(detail.get("id")) != row["id"]:
+                        raise ValueError("HF detail returned a different paper")
+                    record = paper_record({**json.loads(row["hf"]), **detail})
+            recent = today - date.fromisoformat(row["seen"]) < timedelta(days=28)
+            due = now + (DAY if not catalogued else 7 * DAY) if recent else 253402300799.0
+        except (OSError, ValueError, KeyError) as exc:
+            print(f"{row['id']}: catalog enrichment pending: {exc}", file=sys.stderr)
+            # Still send the HF metadata. Never send a partial catalog evaluation page.
+            record, due, errors = paper_record(json.loads(row["hf"])), now + 3600, errors + 1
+        if args.embed_model:
+            # Surface a stopped Ollama server once. The queue remains eligible on the next invocation.
+            record["embedding"] = embedding(record, args.embed_model, args.ollama, db, post)
+        # Different catalog observations may lead to the same paper→task or paper→dataset link.
+        record["relations"] = list({encoded(edge): edge for edge in record["relations"]}.values())
+        payload = encoded(record)
+        with db:
+            db.execute("UPDATE queue SET due=?,pending=? WHERE id=?",
+                       (due, payload if digest(payload) != row["delivered"] else None, row["id"]))
+        sent += deliver(db, args.server, token, post)
+    remaining = db.execute("SELECT count(*) FROM queue WHERE due<=?", (now,)).fetchone()[0]
+    errors += db.execute("SELECT count(*) FROM queue WHERE pending IS NOT NULL AND retry_at>?", (now,)).fetchone()[0]
+    print(f"Discovered {found} entries; examined {len(rows)} papers; uploaded {sent}; due {remaining}; errors {errors}",
+          flush=True)
+    return errors, remaining
+
+
+def embed_history(args, token, io=request):
+    after, handled, saved = 0, 0, 0
+    while handled < args.limit:
+        query = urlencode({"model": args.model, "after": after, "limit": min(4, args.limit - handled)})
+        jobs = io(args.server + "/v1/embedding-jobs?" + query, token=token)["jobs"]
+        if not jobs:
+            break
+        vectors = embed_texts([job["text"] for job in jobs], args.model, args.ollama, io)
+        for job, vector in zip(jobs, vectors):
+            try:
+                response = io(args.server + "/v1/embeddings", {"id": job["id"], "sha256": job["sha256"],
+                              "embedding": {"model": args.model, "vector": vector}}, token=token)
+                if response.get("stored") is not True:
+                    raise ValueError("Graph server did not acknowledge the embedding")
+                saved += 1
+            except HTTPError as exc:
+                if exc.code != 409:  # Concurrent edit; eligible on next run with its new hash.
+                    raise
+            handled += 1
+        after = jobs[-1]["id"]
+    print(f"Historical embeddings stored {saved}; stale {handled-saved}; limit {args.limit}")
+    return 0
+
+
+def deepen(args, token):
+    identifier = base_id(args.arxiv_id)
+    # Historical readers often select a paper before it appears in a daily feed.
+    try:
+        hf = request(f"{HF}/papers/{quote(identifier, safe='')}")
+        if base_id(hf.get("id")) != identifier:
+            raise ValueError("HF detail returned a different paper")
+        record = paper_record(hf)
+    except HTTPError as exc:
+        if exc.code != 404:
+            raise
+        locator = f"{PWC}/papers/{quote(identifier, safe='')}"
+        data = request(locator)
+        if base_id(data["arxiv_id"]) != identifier:
+            raise ValueError("PWC detail returned a different paper")
+        record = paper_record({"id": identifier, "title": data["title"], "summary": data["abstract"],
+                               "publishedAt": data.get("published")})
+        record["source"] = locator
+    if args.markdown:
+        if not http_url(args.source_url):
+            raise ValueError("--markdown requires --source-url pointing to the paper or exact edition")
+        if Path(args.markdown).stat().st_size > 4_000_000:
+            raise ValueError("Supply at most 4 MB of selected Markdown")
+        markdown, source = Path(args.markdown).read_text(encoding="utf-8"), args.source_url
+    else:
+        markdown, source = read_markdown(args.arxiv_id)
+    record["claims"] = extract(markdown, source, args.llm_model, args.ollama, args.max_passages)
+    if not record["claims"]:
+        print("No directly supported quotes selected. The graph was not updated.")
+        return 0
+    response = request(args.server + "/v1/ingest", record, token=token)
+    if response.get("arxiv_id") != identifier:
+        raise ValueError("Graph server did not acknowledge the expected arXiv ID")
+    print(f"Uploaded {len(record['claims'])} cited passages for {identifier}")
+    return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--server", default=os.getenv("EXPERIENCE_SERVER", "http://127.0.0.1:8765"))
+    common.add_argument("--ollama", default=os.getenv("EXPERIENCE_OLLAMA", "http://127.0.0.1:11434"))
+    sync = sub.add_parser("sync", parents=[common], help="Discover recent HF papers and enrich from Papers with Code")
+    sync.add_argument("--days", type=int, default=7, help="Rolling HF calendar days to revisit")
+    sync.add_argument("--date", type=date.fromisoformat, help="Force rescan of one specific UTC cohort")
+    sync.add_argument("--state", default="honor-state.sqlite3")
+    sync.add_argument("--embed-model", default=os.getenv("EXPERIENCE_EMBED_MODEL"))
+    sync.add_argument("--limit", type=int, default=200, help="Maximum papers per cycle")
+    sync.add_argument("--loop", action="store_true")
+    sync.add_argument("--interval", type=int, default=3600, help="Seconds between cycles")
+    history = sub.add_parser("embed-history", parents=[common], help="Embed a bounded batch from the host graph")
+    history.add_argument("--model", required=True)
+    history.add_argument("--limit", type=int, default=64, help="Maximum historical documents to embed")
+    deep = sub.add_parser("deepen", parents=[common], help="Read selected sections from a paper with local Ollama")
+    deep.add_argument("arxiv_id")
+    deep.add_argument("--llm-model", required=True)
+    deep.add_argument("--markdown", help="Optional local text from the paper")
+    deep.add_argument("--source-url")
+    deep.add_argument("--max-passages", type=int, choices=range(1, 81), default=8, metavar="1..80")
+    args = parser.parse_args(argv)
+    args.server = args.server.rstrip("/")
+    if not http_url(args.server) or not http_url(args.ollama):
+        parser.error("Expected an HTTP(S) server and Ollama URL")
+    token = os.getenv("EXPERIENCE_TOKEN")
+    if not token:
+        parser.error("Set EXPERIENCE_TOKEN to the graph server's shared ingest token")
+    if args.command == "deepen":
+        return deepen(args, token)
+    if args.command == "embed-history":
+        if args.limit < 1:
+            parser.error("--limit must be positive")
+        return embed_history(args, token)
+    if not 1 <= args.days <= 365 or not 1 <= args.limit <= 10000 or args.interval < 1:
+        parser.error("Expected --days 1..365, --limit 1..10000 and a positive --interval")
+    if args.date and args.loop:
+        parser.error("Use --date for one backfill, followed by sync --loop for regular updates")
+    db = open_state(args.state, args.server, args.embed_model)
+    try:
+        while True:
+            try:
+                errors, remaining = refresh(db, args, token)
+            except (OSError, ValueError, KeyError, RuntimeError) as exc:
+                print(f"Sync interrupted; work is retained in {args.state}: {exc}", file=sys.stderr)
+                errors, remaining = 1, 0
+            if not args.loop:
+                return int(bool(errors))
+            time.sleep(min(30, args.interval) if remaining and not errors else args.interval)
+    finally:
+        db.close()
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except (OSError, ValueError, KeyError, RuntimeError) as error:
+        raise SystemExit(str(error))

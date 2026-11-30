@@ -1,0 +1,115 @@
+from argparse import Namespace
+from datetime import date
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from urllib.error import HTTPError
+from urllib.parse import parse_qs, urlparse
+from unittest.mock import patch
+
+from experience import deep_read, paper_sources as src, worker
+
+
+PAPER = {"id": "2601.01234", "title": "Example model", "summary": "A test abstract.",
+         "authors": [{"name": "An Author"}], "githubRepo": "https://github.com/Org/Repo"}
+
+
+class SourcesTest(unittest.TestCase):
+    def test_cohort_pagination_dedup_and_late_failure(self):
+        page_1 = [{"paper": {"id": f"2601.{x:05d}"}} for x in range(50)]
+        page_2 = [page_1[0], {"paper": PAPER}]
+        def get(url):
+            query = parse_qs(urlparse(url).query)
+            self.assertEqual(query["sort"], ["publishedAt"])
+            return [page_1, page_2][int(query["p"][0])]
+        self.assertEqual(len(src.daily_records("2026-01-01", get)), 51)
+        with self.assertRaises(ValueError):
+            src.daily_records("2026-01-01", lambda _: page_1)
+
+    def test_catalog_with_two_evaluation_pages(self):
+        record = src.paper_record(PAPER)
+        def get(url):
+            if "/papers/" in url:
+                return {"arxiv_id": PAPER["id"], "id": "7", "methods": [{"slug": "adam", "name": "Adam"}],
+                        "repositories": [{"url": PAPER["githubRepo"], "is_official": True}]}
+            page = int(parse_qs(urlparse(url).query)["page"][0])
+            return {"next_page": 2 if page == 1 else None, "results": [{
+                "id": page, "paper_id": 7, "task_id": 1, "dataset_id": 2, "task_name": "Classification",
+                "dataset_name": "Example", "dataset_slug": "example", "model_name": "Example model",
+                "uses_additional_data": False, "metrics": {"acc": "91.00 ± 0.12" if page == 1 else "0.00"},
+                "source_url": "https://arxiv.org/abs/2601.01234"}]}
+        self.assertTrue(src.catalog_details(record, get))
+        self.assertEqual([r["value"] for r in record["evaluations"]], ["91.00 ± 0.12", "0.00"])
+        self.assertFalse(record["evaluations"][0]["uses_additional_data"])
+        self.assertEqual(record["authors"], ["An Author"])
+        edges = {(r["predicate"].split("/")[-1], r["target"]) for r in record["relations"]}
+        self.assertIn(("hasMethod", src.LPWC + "method/adam"), edges)
+        self.assertIn(("hasOfficialRepository", src.LPWC + "repository/github.com/org/repo"), edges)
+
+    def test_partial_cohort_does_not_move_checkpoint(self):
+        with TemporaryDirectory() as tmp:
+            db = worker.open_state(Path(tmp) / "state.sqlite", "test", None)
+            with db:
+                db.execute("INSERT INTO settings VALUES('last_day','2026-01-01')")
+            def fail(day, get):
+                if day == "2026-01-03":
+                    raise ValueError("Partial upstream")
+                return [PAPER]
+            with patch.object(worker, "daily_records", fail), self.assertRaises(ValueError):
+                worker.discover(db, date(2026, 1, 10), 2, None)
+            self.assertEqual(db.execute("SELECT v FROM settings WHERE k='last_day'").fetchone()[0], "2026-01-02")
+            self.assertEqual(db.execute("SELECT count(*) FROM queue").fetchone()[0], 1)
+            db.close()
+
+    def test_upload_replayed_from_outbox_after_disconnect(self):
+        with TemporaryDirectory() as tmp:
+            db = worker.open_state(Path(tmp) / "state.sqlite", "test", None)
+            with db:
+                db.execute("INSERT INTO queue(id,hf,seen,pending) VALUES(?,?,?,?)",
+                           (PAPER["id"], "{}", "", worker.encoded(src.paper_record(PAPER))))
+            def fail(*args, **kw):
+                raise OSError("network unavailable")
+            with self.assertRaises(OSError):
+                worker.deliver(db, "test", "token", fail)
+            def ok(url, record, *, token):
+                self.assertEqual(token, "token")
+                return {"arxiv_id": record["arxiv_id"]}
+            self.assertEqual(worker.deliver(db, "test", "token", ok), 1)
+            self.assertEqual(worker.deliver(db, "test", "token", ok), 0)
+            db.close()
+
+    def test_full_text_chunks_and_verbatim_filter(self):
+        good = "The method assumes that observations are independent."
+        def get(url, **kw):
+            query = parse_qs(urlparse(url).query)
+            if query["offset"] == ["0"]:
+                return "# Assumptions\n", {"X-PwC-Next-Offset": "14", "X-PwC-Content-Version": "a"}
+            self.assertEqual(query["content_version"], ["a"])
+            return good, {"X-PwC-Content-Version": "a"}
+        text, source = deep_read.read_markdown(PAPER["id"], get)
+        self.assertIn("content_version=a", source)
+        def model(url, payload, **kw):
+            return {"message": {"content": worker.encoded({"items": [
+                {"kind": "assumption", "quote": good},
+                {"kind": "result", "quote": "The method always outperformed all existing methods."}]})}}
+        claims = deep_read.extract(text, source, "local", "http://localhost", post=model)
+        self.assertEqual(len(claims), 1)
+        self.assertEqual(claims[0]["text"], good)
+        self.assertIn(claims[0]["quote"], claims[0]["passage"])
+
+    def test_stale_history_job_is_skipped(self):
+        args = Namespace(server="http://host", model="local", ollama="http://ollama", limit=2)
+        def io(url, payload=None, **kw):
+            if "embedding-jobs" in url:
+                return {"jobs": [{"id": i, "text": "title", "sha256": "example"} for i in (1, 2)]}
+            if url.endswith("/api/embed"):
+                return {"embeddings": [[1.0], [1.0]]}
+            if payload["id"] == 1:
+                raise HTTPError(url, 409, "stale", {}, None)
+            self.assertEqual(payload["embedding"]["model"], "local")
+            return {"stored": True}
+        self.assertEqual(worker.embed_history(args, "token", io), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
