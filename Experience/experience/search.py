@@ -8,6 +8,7 @@ import json
 import math
 import re
 import struct
+from datetime import date
 from collections import defaultdict
 from urllib.parse import unquote
 
@@ -100,14 +101,13 @@ def _coverage(conn, tokens, lexical, excerpts):
     return matched, claims
 
 
-def _semantic(conn, embedding, cap):
+def _semantic(conn, embedding, cap, *, claims=False):
     if embedding is None:
         return []
     model, dim, normalized = clean_vector(embedding)
     query = struct.unpack(f"<{dim}f", normalized)
-    records = conn.execute(
-        "SELECT doc_id,data FROM vectors WHERE model=? AND dim=?", (model, dim)
-    )
+    table, key = ("claim_vectors", "claim_id") if claims else ("vectors", "doc_id")
+    records = conn.execute(f"SELECT {key},data FROM {table} WHERE model=? AND dim=?", (model, dim))
     try:
         import numpy as np
     except ImportError:
@@ -335,23 +335,35 @@ class _Graph:
         return facts
 
 
-def search(conn, query, limit=10, embedding=None):
+def search(conn, query, limit=10, embedding=None, freshness_weight=0.002):
     """Return fused hits with branch ranks, exact graph paths and research evidence."""
     if not isinstance(query, str) or not query.strip() or len(query) > 4096:
         raise ValueError("query must be 1 to 4096 characters")
     if type(limit) is not int or not 1 <= limit <= 50:
         raise ValueError("limit must be 1 to 50")
+    if type(freshness_weight) not in (int, float) or not 0 <= freshness_weight <= 0.004:
+        raise ValueError("freshness_weight must be between 0 and 0.004")
     cap = max(64, limit * 4)
     lex, excerpts, exact, tokens = _lexical(conn, query, cap)
     dense = _semantic(conn, embedding, cap)
+    dense_claim_ids = _semantic(conn, embedding, cap * 2, claims=True)
+    dense_claims = []
+    for offset in range(0, len(dense_claim_ids), 200):
+        group = dense_claim_ids[offset:offset + 200]
+        if group:
+            marks = ",".join("?" * len(group))
+            owners = dict(conn.execute(f"SELECT id,doc_id FROM claims WHERE id IN ({marks})", group))
+            dense_claims.extend((owners[cid], cid) for cid in group if cid in owners)
+    claim_dense = list(dict.fromkeys(doc for doc, _ in dense_claims))
     claim_ids = list(dict.fromkeys(doc for doc, _ in excerpts))
     graph = _Graph(conn)
     # Each channel supplies seeds, including papers with no overlapping query words.
-    seeds = list(dict.fromkeys(lex[:4] + dense[:3] + claim_ids[:2]))
+    seeds = list(dict.fromkeys(lex[:4] + dense[:3] + claim_ids[:2] + claim_dense[:2]))
     related, paths = graph.expand(seeds)
     channels, scores = defaultdict(dict), defaultdict(float)
     for name, ids, weight in (("lexical", lex, 1.0), ("claims", claim_ids, 0.95),
-                              ("semantic", dense, 1.0), ("graph", related[:cap], 0.7)):
+                              ("semantic", dense, 1.0), ("claim_semantic", claim_dense, 1.0),
+                              ("graph", related[:cap], 0.7)):
         for rank, doc_id in enumerate(ids, 1):
             channels[doc_id][name] = rank
             evidence_weight = weight
@@ -369,6 +381,16 @@ def search(conn, query, limit=10, embedding=None):
             # Here only calibrate a separate branch: an individual anchored
             # excerpt covering several terms against generic catalog neighbors.
             scores[doc_id] += 2.0 * (len(words) / len(tokens)) ** 2 / 61
+    if freshness_weight:
+        today = date.today()
+        for doc_id in scores:
+            row = conn.execute("SELECT published FROM paper_dates WHERE doc_id=?", (doc_id,)).fetchone()
+            if row:
+                try:
+                    age = max(0, (today - date.fromisoformat(row[0])).days)
+                except ValueError:
+                    continue
+                scores[doc_id] += freshness_weight / (1 + age / 365)
     hits = []
     ranked = sorted(scores, key=lambda key: (-scores[key], key))
     for doc_id in ranked[:limit]:
@@ -380,7 +402,8 @@ def search(conn, query, limit=10, embedding=None):
                    matched_terms=sorted(coverage.get(doc_id, ())),
                    paths=[[graph.edge_dict(*edge) for edge in route] for route in paths[doc_id][:3]],
                    neighbors=graph.neighbors(node) if node is not None else [])
-        priority = [rid for did, rid in excerpts if did == doc_id][:8]
+        priority = list(dict.fromkeys([rid for did, rid in dense_claims if did == doc_id] +
+                                      [rid for did, rid in excerpts if did == doc_id]))[:8]
         claim_query = "SELECT rowid,kind,text,quote,source,section FROM claims WHERE doc_id=?"
         params = [doc_id]
         if priority:

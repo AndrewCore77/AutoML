@@ -21,15 +21,18 @@ def main():
     query.add_argument("--limit",type=int,default=10)
     query.add_argument("--embed-model",default=os.getenv("EXPERIENCE_EMBED_MODEL"))
     query.add_argument("--ollama",default="http://127.0.0.1:11434")
+    query.add_argument("--freshness-weight",type=float,default=0.002)
     serve = commands.add_parser("serve")
     serve.add_argument("--host",default="127.0.0.1")
     serve.add_argument("--port",type=int,default=8765)
     serve.add_argument("--embed-model",default=os.getenv("EXPERIENCE_EMBED_MODEL"))
     serve.add_argument("--ollama",default="http://127.0.0.1:11434")
+    serve.add_argument("--freshness-weight",type=float,default=0.002)
     args = parser.parse_args()
     if args.command == "serve":
         from .server import make_server
-        with make_server(args.db,args.host,args.port,embed_model=args.embed_model,ollama=args.ollama) as server:
+        with make_server(args.db,args.host,args.port,embed_model=args.embed_model,ollama=args.ollama,
+                         freshness_weight=args.freshness_weight) as server:
             print(f"Experience listening on {args.host}:{server.server_port}",flush=True)
             try:
                 server.serve_forever()
@@ -56,7 +59,8 @@ def main():
             if vector is not None and (warning := index_warning(conn,vector)):
                 print(warning,file=sys.stderr)
                 vector = None
-            result = {"results":search(conn,args.query,args.limit,vector)}
+            result = {"results":search(conn,args.query,args.limit,vector,
+                                        freshness_weight=args.freshness_weight)}
         else:
             result = {t:conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
                       for t in ("triples","docs","claims","evaluations","vectors")}

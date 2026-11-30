@@ -116,7 +116,8 @@ class Handler(BaseHTTPRequestHandler):
             warning = index_warning(conn,vector)
             if warning:
                 vector = None
-        hits = search(conn,query,limit=data.get("limit",10),embedding=vector)
+        hits = search(conn,query,limit=data.get("limit",10),embedding=vector,
+                      freshness_weight=self.server.freshness_weight)
         result = {"results":hits}
         if warning:
             result["warning"] = warning
@@ -137,7 +138,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def make_server(db_path,host="127.0.0.1",port=8765,token=None,embed_model=None,
-                ollama="http://127.0.0.1:11434"):
+                ollama="http://127.0.0.1:11434",freshness_weight=0.002):
     token = token or os.environ.get("EXPERIENCE_TOKEN")
     if not loopback(host) and not token:
         raise ValueError("Set EXPERIENCE_TOKEN before binding to a Tailscale or network address")
@@ -148,4 +149,5 @@ def make_server(db_path,host="127.0.0.1",port=8765,token=None,embed_model=None,
     server.local_only = loopback(host)
     server.embed_model = embed_model
     server.ollama = ollama
+    server.freshness_weight = freshness_weight
     return server

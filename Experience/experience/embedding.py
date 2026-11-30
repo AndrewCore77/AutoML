@@ -14,7 +14,9 @@ def fingerprint(text):
 
 
 def index_warning(conn, embedding):
-    row = conn.execute("SELECT dim FROM vectors WHERE model=? LIMIT 1", (embedding["model"],)).fetchone()
+    row = conn.execute("""SELECT dim FROM vectors WHERE model=? UNION ALL
+        SELECT dim FROM claim_vectors WHERE model=? LIMIT 1""",
+                       (embedding["model"],embedding["model"])).fetchone()
     if row is None:
         return "This model has no indexed documents yet; used text and graph retrieval."
     if row[0] != len(embedding["vector"]):

@@ -16,7 +16,8 @@ RDF_TYPE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type"
 TITLE = "http://purl.org/dc/terms/title"
 ABSTRACT = "http://purl.org/dc/terms/abstract"
 ARXIV = "http://purl.org/spar/fabio/hasArXivId"
-CLAIM_KINDS = {"principle", "assumption", "limitation", "applicability", "result", "method"}
+CLAIM_KINDS = {"principle", "assumption", "limitation", "applicability", "result", "method",
+               "formula", "architecture", "hyperparameter", "recommendation"}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS terms(id INTEGER PRIMARY KEY,term TEXT NOT NULL UNIQUE);
@@ -54,6 +55,11 @@ CREATE TRIGGER IF NOT EXISTS claims_ad AFTER DELETE ON claims BEGIN
  INSERT INTO claims_fts(claims_fts,rowid,text,quote) VALUES('delete',old.id,old.text,old.quote); END;
 CREATE TABLE IF NOT EXISTS evaluations(doc_id INTEGER REFERENCES docs(id) ON DELETE CASCADE,
  identity TEXT NOT NULL,source TEXT NOT NULL,details TEXT NOT NULL,PRIMARY KEY(doc_id,identity));
+CREATE TABLE IF NOT EXISTS claim_vectors(claim_id INTEGER PRIMARY KEY REFERENCES claims(id) ON DELETE CASCADE,
+ model TEXT NOT NULL,dim INTEGER NOT NULL,data BLOB NOT NULL);
+CREATE INDEX IF NOT EXISTS claim_vector_space ON claim_vectors(model,dim,claim_id);
+CREATE TABLE IF NOT EXISTS paper_dates(doc_id INTEGER PRIMARY KEY REFERENCES docs(id) ON DELETE CASCADE,
+ published TEXT NOT NULL);
 """
 
 
@@ -231,6 +237,10 @@ def ingest(conn, paper):
             source=CASE WHEN excluded.body='' AND docs.body<>'' THEN docs.source ELSE excluded.source END""",
                      (uri,title,body,url,source))
         doc_id = conn.execute("SELECT id FROM docs WHERE uri=?", (uri,)).fetchone()[0]
+        published = field(paper,"published",100,required=False)
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}(?:[T ].*)?", published):
+            conn.execute("INSERT INTO paper_dates VALUES(?,?) ON CONFLICT(doc_id) DO UPDATE SET published=excluded.published",
+                         (doc_id,published[:10]))
         triple(conn,uri,RDF_TYPE,LPWC+"class/paper",source)
         for pred,value in ((TITLE,title),(ABSTRACT,body),(ARXIV,key),
                            ("http://purl.org/dc/terms/issued",field(paper,"published",100,required=False))):
@@ -267,6 +277,13 @@ def ingest(conn, paper):
             section = field(claim,"section",2000)
             conn.execute("""INSERT OR IGNORE INTO claims(doc_id,kind,text,quote,source,section,passage)
                           VALUES(?,?,?,?,?,?,?)""", (doc_id,kind,text,quote,link,section,passage))
+            if claim.get("embedding") is not None:
+                claim_id = conn.execute("""SELECT id FROM claims WHERE doc_id=? AND kind=? AND text=?
+                    AND quote=? AND source=? AND section=?""", (doc_id,kind,text,quote,link,section)).fetchone()[0]
+                model, dim, data = clean_vector(claim["embedding"])
+                conn.execute("""INSERT INTO claim_vectors VALUES(?,?,?,?) ON CONFLICT(claim_id)
+                    DO UPDATE SET model=excluded.model,dim=excluded.dim,data=excluded.data""",
+                             (claim_id,model,dim,data))
         for record in collection(paper,"evaluations",1500):
             add_evaluation(conn,doc_id,uri,key,record)
         if paper.get("embedding") is not None:
