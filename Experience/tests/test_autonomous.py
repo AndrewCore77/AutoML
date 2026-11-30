@@ -2,6 +2,7 @@
 
 from datetime import date
 from argparse import Namespace
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -24,8 +25,15 @@ class AutonomousTest(unittest.TestCase):
         def post(url, payload, **kwargs):
             self.assertEqual(payload["model"], "qwen3.5:4b")
             self.assertEqual(url, "http://localhost:11434/api/chat")
-            return {"message": {"content": '{"relevant":true}'}}
-        self.assertTrue(worker.relevant(record, "qwen3.5:4b", "http://localhost:11434", post))
+            self.assertIs(payload["think"], False)
+            self.assertEqual(payload["options"]["num_ctx"], 2048)
+            return {"message": {"content": '{"topics":["tabular machine learning"],"utility":4}'}}
+        decision = worker.relevant(record, "qwen3.5:4b", "http://localhost:11434", post)
+        self.assertEqual(decision["priority"], 140)
+        def secondary(url, payload, **kwargs):
+            return {"message": {"content": '{"topics":["deep learning"],"utility":5}'}}
+        self.assertGreater(decision["priority"], worker.relevant(
+            record, "qwen3.5:4b", "http://localhost:11434", secondary)["priority"])
 
     def test_full_text_falls_back_to_arxiv_html(self):
         def get(url, **kwargs):
@@ -84,7 +92,8 @@ class AutonomousTest(unittest.TestCase):
                      "passage": QUOTE, "source": "https://arxiv.org/abs/2601.01234",
                      "section": "Method"}
             with patch.object(worker, "discover", return_value=0), \
-                 patch.object(worker, "relevant", return_value=True), \
+                 patch.object(worker, "relevant", return_value={"relevant": True, "topics": [worker.TOPICS[3]],
+                                                                    "utility": 4, "priority": 60}), \
                  patch.object(worker, "catalog_details", return_value=True), \
                  patch.object(worker, "read_full_text", return_value=(QUOTE, claim["source"])), \
                  patch.object(worker, "extract", return_value=[claim]):
@@ -94,6 +103,108 @@ class AutonomousTest(unittest.TestCase):
                 self.assertEqual(uploads[0]["claims"][0]["embedding"]["model"], "embeddinggemma")
                 worker.refresh(db, args, "token", post=post)
             self.assertEqual(len(uploads), 1)
+            db.close()
+
+    def test_claims_survive_catalog_record_replacement_and_failure(self):
+        for failure in (False, True):
+            with self.subTest(failure=failure), TemporaryDirectory() as tmp:
+                db = worker.open_state(Path(tmp) / "state.sqlite", "http://mac:8765", "")
+                with db:
+                    db.execute("INSERT INTO queue(id,hf,seen,relevant,topics,priority) VALUES(?,?,?,?,?,?)",
+                               (PAPER["id"], worker.encoded(PAPER), "2026-01-02", 1, "[]", 20))
+                args = Namespace(server="http://mac:8765", ollama="http://localhost:11434",
+                                 days=1, date=None, limit=1, embed_model="", llm_model="qwen3.5:4b",
+                                 max_passages=8, budget_minutes=5)
+                claim = {"kind": "method", "text": QUOTE, "quote": QUOTE, "passage": QUOTE,
+                         "source": "https://arxiv.org/abs/2601.01234", "section": "Method"}
+                uploads = []
+                def post(url, payload, **kwargs):
+                    uploads.append(payload)
+                    return {"arxiv_id": payload["arxiv_id"]}
+                def detail(*args, **kwargs):
+                    if failure:
+                        raise OSError("PWC offline")
+                    return False
+                with patch.object(worker, "discover", return_value=0), \
+                     patch.object(worker, "catalog_details", side_effect=detail), \
+                     patch.object(worker, "read_full_text", return_value=(QUOTE, claim["source"])), \
+                     patch.object(worker, "extract", return_value=[claim]):
+                    worker.refresh(db, args, "token", get=lambda *a, **k: {**PAPER, "title": "Detailed title"}, post=post)
+                self.assertEqual(uploads[0]["claims"], [claim])
+                self.assertEqual(db.execute("SELECT deep_done FROM queue").fetchone()[0], 1)
+                db.close()
+
+    def test_passage_checkpoint_resumes_after_budget(self):
+        text = "## Method\n" + (QUOTE + "\n\n") * 100
+        calls, progress = [], []
+        def post(url, payload, **kwargs):
+            calls.append(payload)
+            return {"message": {"content": '{"items":[]}'}}
+        with patch.object(deep_read.time, "monotonic", side_effect=[100, 200]):
+            with self.assertRaises(deep_read.BudgetExhausted):
+                deep_read.extract(text, "https://arxiv.org/abs/2601.01234", "qwen3.5:4b",
+                                  "http://localhost:11434", post=post, deadline=150,
+                                  on_progress=lambda n, total, claims: progress.append(n))
+        self.assertEqual(progress, [1])
+        self.assertIs(calls[0]["think"], False)
+        self.assertEqual(calls[0]["options"]["num_ctx"], 4096)
+
+    def test_worker_resumes_saved_claims_without_refetching_text(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "state.sqlite"
+            db = worker.open_state(path, "http://mac:8765", "")
+            with db:
+                db.execute("INSERT INTO queue(id,hf,seen,relevant,topics,priority) VALUES(?,?,?,?,?,?)",
+                           (PAPER["id"], worker.encoded(PAPER), "2026-01-02", 1, "[]", 20))
+            args = Namespace(server="http://mac:8765", ollama="http://localhost:11434",
+                             days=1, date=None, limit=1, embed_model="", llm_model="qwen3.5:4b",
+                             max_passages=8, budget_minutes=5)
+            claim = {"kind": "method", "text": QUOTE, "quote": QUOTE, "passage": QUOTE,
+                     "source": "https://arxiv.org/abs/2601.01234", "section": "Method"}
+            def interrupted(*a, **kw):
+                kw["on_progress"](1, 2, [claim])
+                raise deep_read.BudgetExhausted()
+            with patch.object(worker, "discover", return_value=0), \
+                 patch.object(worker, "read_full_text", return_value=(QUOTE * 30, claim["source"])) as reader, \
+                 patch.object(worker, "extract", side_effect=interrupted):
+                worker.refresh(db, args, "token")
+                self.assertEqual(reader.call_count, 1)
+            db.close()
+            db = worker.open_state(path, "http://mac:8765", "")
+            self.assertEqual(json.loads(db.execute("SELECT analysis FROM queue").fetchone()[0])["claims"], [claim])
+            uploads = []
+            def resumed(*a, **kw):
+                self.assertEqual(kw["start"], 1)
+                self.assertEqual(kw["claims"], [claim])
+                return kw["claims"]
+            def post(url, payload, **kw):
+                uploads.append(payload)
+                return {"arxiv_id": payload["arxiv_id"]}
+            with patch.object(worker, "discover", return_value=0), \
+                 patch.object(worker, "read_full_text", side_effect=AssertionError("text refetched")), \
+                 patch.object(worker, "extract", side_effect=resumed), \
+                 patch.object(worker, "catalog_details", return_value=True):
+                worker.refresh(db, args, "token", post=post)
+            self.assertEqual(uploads[0]["claims"], [claim])
+            db.close()
+
+    def test_unavailable_full_text_is_deferred_without_upload(self):
+        with TemporaryDirectory() as tmp:
+            db = worker.open_state(Path(tmp) / "state.sqlite", "http://mac:8765", "")
+            with db:
+                db.execute("INSERT INTO queue(id,hf,seen,relevant,topics,priority) VALUES(?,?,?,?,?,?)",
+                           (PAPER["id"], worker.encoded(PAPER), "2026-01-02", 1, "[]", 20))
+            args = Namespace(server="http://mac:8765", ollama="http://localhost:11434",
+                             days=1, date=None, limit=1, embed_model="", llm_model="qwen3.5:4b",
+                             max_passages=8, budget_minutes=5)
+            with patch.object(worker, "discover", return_value=0), \
+                 patch.object(worker, "read_full_text", side_effect=ValueError("no full text")):
+                errors, _ = worker.refresh(db, args, "token", post=lambda *a, **k: self.fail("unexpected upload"))
+            row = db.execute("SELECT text_failures,due,pending FROM queue").fetchone()
+            self.assertEqual(errors, 1)
+            self.assertEqual(row["text_failures"], 1)
+            self.assertIsNone(row["pending"])
+            self.assertGreater(row["due"], 0)
             db.close()
 
 
