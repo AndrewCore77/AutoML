@@ -68,9 +68,14 @@ class AutonomousTest(unittest.TestCase):
             self.assertEqual(url, "http://localhost:11434/api/chat")
             self.assertIs(payload["think"], False)
             self.assertEqual(payload["options"]["num_ctx"], 2048)
+            self.assertEqual(payload["options"]["num_predict"], 180)
             return {"message": {"content": '{"topics":["tabular machine learning"],"utility":4,"applicable":true}'}}
         decision = worker.relevant(record, "qwen3.5:4b", "http://localhost:11434", post)
+        self.assertIs(decision["applicable"], True)
         self.assertEqual(decision["priority"], 140)
+        with self.assertRaises(worker.InvalidClassification):
+            worker.relevant(record, "qwen3.5:4b", "http://localhost:11434",
+                            lambda *a, **k: {"message": {"content": '{"topics":[],"utility":0}'}})
         def secondary(url, payload, **kwargs):
             return {"message": {"content": '{"topics":["deep learning"],"utility":5,"applicable":true}'}}
         self.assertGreater(decision["priority"], worker.relevant(
@@ -151,12 +156,69 @@ class AutonomousTest(unittest.TestCase):
                              max_passages=10, budget_minutes=5)
             with patch.object(worker, "discover", return_value=0), \
                  patch.object(worker, "relevant", return_value={"relevant": False, "topics": [],
-                                                                "utility": 0, "priority": 0}), \
+                                                                "utility": 0, "applicable": False,
+                                                                "priority": 0}), \
                  patch.object(worker, "read_full_text", side_effect=AssertionError("deep read started")):
                 worker.refresh(db, args, "token")
             row = db.execute("SELECT relevant,pending FROM queue").fetchone()
             self.assertEqual(row["relevant"], 0)
-            self.assertIsNone(row["pending"])
+            self.assertEqual(row["pending"], packet)
+            db.close()
+
+    def test_delivered_irismix_cached_acceptance_is_rechecked(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "state.sqlite"
+            db = worker.open_state(path, "http://mac:8765", "")
+            paper = {**PAPER, "title": "IrisMix: Compositional Makeup Transfer and Editing with Layered Diffusion"}
+            with db:
+                db.execute("INSERT INTO queue(id,hf,seen,relevant,deep_done,delivered,due) "
+                           "VALUES(?,?,?,?,?,?,?)", (PAPER["id"], worker.encoded(paper),
+                           "2026-01-02", 1, 1, "confirmed-packet", 0))
+                db.execute("DELETE FROM settings WHERE k='relevance_policy'")
+            db.close()
+            db = worker.open_state(path, "http://mac:8765", "")
+            self.assertIsNone(db.execute("SELECT relevant FROM queue").fetchone()[0])
+            args = Namespace(server="http://mac:8765", ollama="http://localhost:11434",
+                             days=1, date=None, limit=1, embed_model="", llm_model="qwen3.5:4b",
+                             max_passages=10, budget_minutes=5)
+            def post(url, payload, **kwargs):
+                return {"message": {"content": json.dumps({"topics": [worker.TOPICS[6]],
+                                                             "utility": 5, "applicable": True})}}
+            with patch.object(worker, "discover", return_value=0), \
+                 patch.object(worker, "read_full_text", side_effect=AssertionError("deep read repeated")), \
+                 patch.object(worker, "catalog_details", side_effect=AssertionError("catalog repeated")):
+                worker.refresh(db, args, "token", post=post)
+            row = db.execute("SELECT relevant,deep_done,delivered FROM queue").fetchone()
+            self.assertEqual((row["relevant"], row["deep_done"], row["delivered"]),
+                             (0, 1, "confirmed-packet"))
+            # A stale accepted row from any later trigger is stopped before catalog work too.
+            with db:
+                db.execute("UPDATE queue SET relevant=1,due=0")
+            with patch.object(worker, "discover", return_value=0), \
+                 patch.object(worker, "catalog_details", side_effect=AssertionError("catalog repeated")):
+                worker.refresh(db, args, "token")
+            self.assertEqual(db.execute("SELECT relevant FROM queue").fetchone()[0], 0)
+            db.close()
+
+    def test_invalid_classifier_response_is_retried_and_counted(self):
+        with TemporaryDirectory() as tmp:
+            db = worker.open_state(Path(tmp) / "state.sqlite", "http://mac:8765", "")
+            with db:
+                db.execute("INSERT INTO queue(id,hf,seen) VALUES(?,?,?)",
+                           (PAPER["id"], worker.encoded(PAPER), "2026-01-02"))
+            args = Namespace(server="http://mac:8765", ollama="http://localhost:11434",
+                             days=1, date=None, limit=1, embed_model="", llm_model="qwen3.5:4b",
+                             max_passages=10, budget_minutes=5)
+            output = io.StringIO()
+            def truncated(url, payload, **kwargs):
+                return {"message": {"content": '{"topics":['}, "done_reason": "length"}
+            with patch.object(worker, "discover", return_value=0), redirect_stdout(output):
+                worker.refresh(db, args, "token", post=truncated)
+            row = db.execute("SELECT relevant,due FROM queue").fetchone()
+            self.assertIsNone(row["relevant"])
+            self.assertGreater(row["due"], 0)
+            self.assertIn("invalid_responses=1/1", output.getvalue())
+            self.assertIn("invalid_responses_percent=100.0", output.getvalue())
             db.close()
 
     def test_irrelevant_image_paper_never_enters_deep_read(self):
@@ -177,7 +239,11 @@ class AutonomousTest(unittest.TestCase):
             with patch.object(worker, "discover", return_value=0), \
                  patch.object(worker, "read_full_text", side_effect=AssertionError("full text downloaded")), \
                  patch.object(worker, "extract", side_effect=AssertionError("Qwen deep read started")):
-                worker.refresh(db, args, "token", post=post)
+                cycle_log = io.StringIO()
+                with redirect_stdout(cycle_log):
+                    worker.refresh(db, args, "token", post=post)
+            self.assertIn("accepted=0 rejected=1", cycle_log.getvalue())
+            self.assertIn("deep_analysis_s=0.0", cycle_log.getvalue())
             row = db.execute("SELECT relevant,pending FROM queue").fetchone()
             self.assertEqual(row["relevant"], 0)
             self.assertIsNone(row["pending"])
@@ -218,12 +284,19 @@ class AutonomousTest(unittest.TestCase):
                      "section": "Method"}
             with patch.object(worker, "discover", return_value=0), \
                  patch.object(worker, "relevant", return_value={"relevant": True, "topics": [worker.TOPICS[3]],
-                                                                    "utility": 4, "priority": 60}), \
+                                                                    "utility": 4, "applicable": True,
+                                                                    "priority": 60}), \
                  patch.object(worker, "catalog_details", return_value=True), \
                  patch.object(worker, "read_full_text", return_value=(QUOTE, claim["source"])), \
                  patch.object(worker, "extract", return_value=[claim]):
-                errors, _ = worker.refresh(db, args, "token", post=post)
+                cycle_log = io.StringIO()
+                with redirect_stdout(cycle_log):
+                    errors, _ = worker.refresh(db, args, "token", post=post)
                 self.assertEqual(errors, 0)
+                self.assertIn("accepted=1 rejected=0", cycle_log.getvalue())
+                self.assertIn("applicable=True", cycle_log.getvalue())
+                self.assertIn("classification_s=", cycle_log.getvalue())
+                self.assertIn("deep_analysis_s=", cycle_log.getvalue())
                 self.assertEqual(db.execute("SELECT deep_done FROM queue").fetchone()[0], 1)
                 self.assertEqual(len(uploads), 0)
                 queued = json.loads(db.execute("SELECT pending FROM queue").fetchone()[0])

@@ -82,6 +82,19 @@ class SourcesTest(unittest.TestCase):
             self.assertEqual(dates, ["2026-01-10", "2026-01-09", "2026-01-07"])
             db.close()
 
+    def test_explicit_rescan_invalidates_cached_relevance_even_without_metadata_change(self):
+        with TemporaryDirectory() as tmp:
+            db = worker.open_state(Path(tmp) / "state.sqlite", "test", None)
+            with patch.object(worker, "daily_records", return_value=[PAPER]):
+                worker.discover(db, date(2026, 1, 2), 1, None)
+                with db:
+                    db.execute("UPDATE queue SET relevant=1,due=9999999999")
+                worker.discover(db, date(2026, 1, 2), 1, date(2026, 1, 2))
+            row = db.execute("SELECT relevant,due FROM queue").fetchone()
+            self.assertIsNone(row["relevant"])
+            self.assertEqual(row["due"], 0)
+            db.close()
+
     def test_upload_replayed_from_outbox_after_disconnect(self):
         with TemporaryDirectory() as tmp:
             db = worker.open_state(Path(tmp) / "state.sqlite", "test", None)
