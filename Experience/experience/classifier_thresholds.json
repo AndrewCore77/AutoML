@@ -1,0 +1,95 @@
+{
+  "model": "embeddinggemma",
+  "thresholds": {
+    "AutoML and automated machine learning": 0.677665,
+    "hyperparameter optimization": 0.665993,
+    "feature engineering": 0.66717,
+    "tabular machine learning": 0.620076,
+    "model ensembles": 0.583155,
+    "time series forecasting": 0.602483,
+    "deep learning": 0.574164,
+    "loss functions and optimizers": 0.661307
+  },
+  "calibration": {
+    "AutoML and automated machine learning": {
+      "positive": 6,
+      "negative": 64,
+      "tp": 5,
+      "fp": 1,
+      "fn": 1,
+      "tn": 63,
+      "threshold": 0.677665
+    },
+    "hyperparameter optimization": {
+      "positive": 4,
+      "negative": 66,
+      "tp": 4,
+      "fp": 0,
+      "fn": 0,
+      "tn": 66,
+      "threshold": 0.665993
+    },
+    "feature engineering": {
+      "positive": 6,
+      "negative": 64,
+      "tp": 5,
+      "fp": 0,
+      "fn": 1,
+      "tn": 64,
+      "threshold": 0.66717
+    },
+    "tabular machine learning": {
+      "positive": 9,
+      "negative": 61,
+      "tp": 9,
+      "fp": 0,
+      "fn": 0,
+      "tn": 61,
+      "threshold": 0.620076
+    },
+    "model ensembles": {
+      "positive": 6,
+      "negative": 64,
+      "tp": 6,
+      "fp": 2,
+      "fn": 0,
+      "tn": 62,
+      "threshold": 0.583155
+    },
+    "time series forecasting": {
+      "positive": 4,
+      "negative": 66,
+      "tp": 4,
+      "fp": 0,
+      "fn": 0,
+      "tn": 66,
+      "threshold": 0.602483
+    },
+    "deep learning": {
+      "positive": 14,
+      "negative": 56,
+      "tp": 13,
+      "fp": 4,
+      "fn": 1,
+      "tn": 52,
+      "threshold": 0.574164
+    },
+    "loss functions and optimizers": {
+      "positive": 4,
+      "negative": 66,
+      "tp": 4,
+      "fp": 0,
+      "fn": 0,
+      "tn": 66,
+      "threshold": 0.661307
+    },
+    "overall": {
+      "papers": 70,
+      "relevant": 32,
+      "irrelevant": 38,
+      "accepted_relevant": 32,
+      "accepted_irrelevant": 0,
+      "evaluation": "in-sample; review cutoffs with new manually labeled papers before interpreting as generalization"
+    }
+  }
+}

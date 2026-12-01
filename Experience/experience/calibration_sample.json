@@ -1,0 +1,577 @@
+[
+  {
+    "id": 125740,
+    "title": "Auto-Sklearn 2.0: Hands-free AutoML via Meta-Learning",
+    "abstract": "Automated Machine Learning (AutoML) supports practitioners and researcherswith the tedious task of designing machine learning pipelines and has recentlyachieved substantial success. In this paper, we introduce new AutoMLapproaches motivated by our winning submission to the second ChaLearn AutoMLchallenge. We develop PoSH Auto-sklearn, which enables AutoML systems to workwell on large datasets under rigid time limits by using a new, simple andmeta-feature-free meta-learning technique and by employing a successful banditstrategy for budget allocation. However, PoSH Auto-sklearn introduces evenmore ways of running AutoML and might make it harder for users to set it upcorrectly. Therefore, we also go one step further and study the design spaceof AutoML itself, proposing a solution towards truly hands-free AutoML.Together, these changes give rise to the next generation of our AutoML system,Auto-sklearn 2.0. We verify the improvements by these additions in anextensive experimental study on 39 AutoML benchmark datasets. We conclude thepaper by comparing to other popular AutoML frameworks and Auto-sklearn 1.0,reducing the relative error by up to a factor of 4.5, and yielding aperformance in 10 minutes that is substantially better than what Auto-sklearn1.0 achieves within an hour.",
+    "topics": [
+      0
+    ],
+    "source_url": "https://arxiv.org/abs/2007.04074v3"
+  },
+  {
+    "id": 126448,
+    "title": "AutoGluon-Tabular: Robust and Accurate AutoML for Structured Data",
+    "abstract": "We introduce AutoGluon-Tabular, an open-source AutoML framework that requiresonly a single line of Python to train highly accurate machine learning modelson an unprocessed tabular dataset such as a CSV file. Unlike existing AutoMLframeworks that primarily focus on model/hyperparameter selection, AutoGluon-Tabular succeeds by ensembling multiple models and stacking them in multiplelayers. Experiments reveal that our multi-layer combination of many modelsoffers better use of allocated training time than seeking out the best. Asecond contribution is an extensive evaluation of public and commercial AutoMLplatforms including TPOT, H2O, AutoWEKA, auto-sklearn, AutoGluon, and GoogleAutoML Tables. Tests on a suite of 50 classification and regression tasks fromKaggle and the OpenML AutoML Benchmark reveal that AutoGluon is faster, morerobust, and much more accurate. We find that AutoGluon often even outperformsthe best-in-hindsight combination of all of its competitors. In two popularKaggle competitions, AutoGluon beat 99% of the participating data scientistsafter merely 4h of training on the raw data.\nAlexander Smola",
+    "topics": [
+      0,
+      3
+    ],
+    "source_url": "https://arxiv.org/abs/2003.06505v1"
+  },
+  {
+    "id": 126464,
+    "title": "AutoGluon-TimeSeries: AutoML for Probabilistic Time Series Forecasting",
+    "abstract": "We introduce AutoGluon-TimeSeries - an open-source AutoML library forprobabilistic time series forecasting. Focused on ease of use and robustness,AutoGluon-TimeSeries enables users to generate accurate point and quantileforecasts with just 3 lines of Python code. Built on the design philosophy ofAutoGluon, AutoGluon-TimeSeries leverages ensembles of diverse forecastingmodels to deliver high accuracy within a short training time. AutoGluon-TimeSeries combines both conventional statistical models, machine-learningbased forecasting approaches, and ensembling techniques. In our evaluation on29 benchmark datasets, AutoGluon-TimeSeries demonstrates strong empiricalperformance, outperforming a range of forecasting methods in terms of bothpoint and quantile forecast accuracy, and often even improving upon the best-in-hindsight combination of prior methods.",
+    "topics": [
+      0,
+      5
+    ],
+    "source_url": "https://arxiv.org/abs/2308.05566v1"
+  },
+  {
+    "id": 125694,
+    "title": "Auto-PyTorch Tabular: Multi-Fidelity MetaLearning for Efficient and Robust AutoDL",
+    "abstract": "While early AutoML frameworks focused on optimizing traditional ML pipelinesand their hyperparameters, a recent trend in AutoML is to focus on neuralarchitecture search. In this paper, we introduce Auto-PyTorch, which bringsthe best of these two worlds together by jointly and robustly optimizing thearchitecture of networks and the training hyperparameters to enable fullyautomated deep learning (AutoDL). Auto-PyTorch achieves state-of-the-artperformance on several tabular benchmarks by combining multi-fidelityoptimization with portfolio construction for warmstarting and ensembling ofdeep neural networks (DNNs) and common baselines for tabular data. Tothoroughly study our assumptions on how to design such an AutoDL system, weadditionally introduce a new benchmark on learning curves for DNNs, dubbedLCBench, and run extensive ablation studies of the full Auto-PyTorch ontypical AutoML benchmarks, eventually showing that Auto-PyTorch performsbetter than several state-of-the-art competitors on average.",
+    "topics": [
+      0,
+      3,
+      6
+    ],
+    "source_url": "https://arxiv.org/abs/2006.13799v3"
+  },
+  {
+    "id": 401524,
+    "title": "Hyperband: A Novel Bandit-Based Approach to Hyperparameter Optimization",
+    "abstract": "Performance of machine learning algorithms depends critically on identifying agood set of hyperparameters. While recent approaches use Bayesian optimizationto adaptively select configurations, we focus on speeding up random searchthrough adaptive resource allocation and early-stopping. We formulatehyperparameter optimization as a pure-exploration non-stochastic infinite-armed bandit problem where a predefined resource like iterations, datasamples, or features is allocated to randomly sampled configurations. Weintroduce a novel algorithm, Hyperband, for this framework and analyze itstheoretical properties, providing several desirable guarantees. Furthermore,we compare Hyperband with popular Bayesian optimization methods on a suite ofhyperparameter optimization problems. We observe that Hyperband can provideover an order-of-magnitude speedup over our competitor set on a variety ofdeep-learning and kernel-based learning problems.\nGiulia Desalvo",
+    "topics": [
+      1
+    ],
+    "source_url": "http://arxiv.org/abs/1603.06560v4"
+  },
+  {
+    "id": 150933,
+    "title": "BOHB: Robust and Efficient Hyperparameter Optimization at Scale",
+    "abstract": "Modern deep learning methods are very sensitive to many hyperparameters, and,due to the long training times of state-of-the-art models, vanilla Bayesianhyperparameter optimization is typically computationally infeasible. On theother hand, bandit-based configuration evaluation approaches based on randomsearch lack guidance and do not converge to the best configurations asquickly. Here, we propose to combine the benefits of both Bayesianoptimization and bandit-based methods, in order to achieve the best of bothworlds: strong anytime performance and fast convergence to optimalconfigurations. We propose a new practical state-of-the-art hyperparameteroptimization method, which consistently outperforms both Bayesian optimizationand Hyperband on a wide range of problem types, including high-dimensional toyfunctions, support vector machines, feed-forward neural networks, Bayesianneural networks, deep reinforcement learning, and convolutional neuralnetworks. Our method is robust and versatile, while at the same time beingconceptually simple and easy to implement.",
+    "topics": [
+      1
+    ],
+    "source_url": "http://arxiv.org/abs/1807.01774v1"
+  },
+  {
+    "id": 709590,
+    "title": "SMAC3: A Versatile Bayesian Optimization Package for Hyperparameter Optimization",
+    "abstract": "Algorithm parameters, in particular hyperparameters of machine learningalgorithms, can substantially impact their performance. To support users indetermining well-performing hyperparameter configurations for theiralgorithms, datasets and applications at hand, SMAC3 offers a robust andflexible framework for Bayesian Optimization, which can improve performancewithin a few evaluations. It offers several facades and pre-sets for typicaluse cases, such as optimizing hyperparameters, solving low dimensionalcontinuous (artificial) global optimization problems and configuringalgorithms to perform well across multiple problem instances. The SMAC3package is available under a permissive BSD-license athttps://github.com/automl/SMAC3.",
+    "topics": [
+      1
+    ],
+    "source_url": "https://arxiv.org/abs/2109.09831v2"
+  },
+  {
+    "id": 584006,
+    "title": "Optuna: A Next-generation Hyperparameter Optimization Framework",
+    "abstract": "The purpose of this study is to introduce new design-criteria for next-generation hyperparameter optimization software. The criteria we proposeinclude (1) define-by-run API that allows users to construct the parametersearch space dynamically, (2) efficient implementation of both searching andpruning strategies, and (3) easy-to-setup, versatile architecture that can bedeployed for various purposes, ranging from scalable distributed computing tolight-weight experiment conducted via interactive interface. In order to proveour point, we will introduce Optuna, an optimization software which is aculmination of our effort in the development of a next generation optimizationsoftware. As an optimization software designed with define-by-run principle,Optuna is particularly the first of its kind. We will present the design-techniques that became necessary in the development of the software that meetsthe above criteria, and demonstrate the power of our new design throughexperimental results and real world applications. Our software is availableunder the MIT license (https://github.com/pfnet/optuna/).",
+    "topics": [
+      1
+    ],
+    "source_url": "https://arxiv.org/abs/1907.10902v1"
+  },
+  {
+    "id": 578609,
+    "title": "OpenFE: Automated Feature Generation with Expert-level Performance",
+    "abstract": "The goal of automated feature generation is to liberate machine learningexperts from the laborious task of manual feature generation, which is crucialfor improving the learning performance of tabular data. The major challenge inautomated feature generation is to efficiently and accurately identifyeffective features from a vast pool of candidate features. In this paper, wepresent OpenFE, an automated feature generation tool that provides competitiveresults against machine learning experts. OpenFE achieves high efficiency andaccuracy with two components: 1) a novel feature boosting method foraccurately evaluating the incremental performance of candidate features and 2)a two-stage pruning algorithm that performs feature pruning in a coarse-to-fine manner. Extensive experiments on ten benchmark datasets show that OpenFEoutperforms existing baseline methods by a large margin. We further evaluateOpenFE in two Kaggle competitions with thousands of data science teamsparticipating. In the two competitions, features generated by OpenFE with asimple baseline model can beat 99.3% and 99.6% data science teamsrespectively. In addition to the empirical results, we provide a theoreticalperspective to show that feature generation can be beneficial in a simple yetrepresentative setting. The code is available athttps://github.com/ZhangTP1996/OpenFE.\nQian Liu\nZhiyuan Fan",
+    "topics": [
+      2
+    ],
+    "source_url": "https://arxiv.org/abs/2211.12507v3"
+  },
+  {
+    "id": 230207,
+    "title": "Deep Feature Synthesis: Towards Automating Data Science Endeavors",
+    "abstract": "In this paper, we develop the Data Science Machine, which is able to derivepredictive models from raw data automatically. To achieve this automation, wefirst propose and develop the Deep Feature Synthesis algorithm forautomatically generating features for relational datasets. The algorithmfollows relationships in the data to a base field, and then sequentiallyapplies mathematical functions along that path to create the final feature.Second, we implement a generalizable machine learning pipeline and tune itusing a novel Gaussian Copula process based approach. We entered the DataScience Machine in 3 data science competitions that featured 906 other datascience teams. Our approach beats 615 teams in these data sciencecompetitions. In 2 of the 3 competitions we beat a majority of competitors,and in the third, we achieved 94% of the best competitor's score. In the bestcase, with an ongoing competition, we beat 85.6% of the teams and achieved95.7% of the top submissions score.",
+    "topics": [
+      2
+    ],
+    "source_url": "https://ieeexplore.ieee.org/abstract/document/7344858"
+  },
+  {
+    "id": 983312,
+    "title": "TabPFN: A Transformer That Solves Small Tabular Classification Problems in a Second",
+    "abstract": "We present TabPFN, a trained Transformer that can do supervised classificationfor small tabular datasets in less than a second, needs no hyperparametertuning and is competitive with state-of-the-art classification methods. TabPFNperforms in-context learning (ICL), it learns to make predictions usingsequences of labeled examples (x, f(x)) given in the input, without requiringfurther parameter updates. TabPFN is fully entailed in the weights of ournetwork, which accepts training and test samples as a set-valued input andyields predictions for the entire test set in a single forward pass. TabPFN isa Prior-Data Fitted Network (PFN) and is trained offline once, to approximateBayesian inference on synthetic datasets drawn from our prior. This priorincorporates ideas from causal reasoning: It entails a large space ofstructural causal models with a preference for simple structures. On the 18datasets in the OpenML-CC18 suite that contain up to 1 000 training datapoints, up to 100 purely numerical features without missing values, and up to10 classes, we show that our method clearly outperforms boosted trees andperforms on par with complex state-of-the-art AutoML systems with up to230$times$ speedup. This increases to a 5 700$times$ speedup when using aGPU. We also validate these results on an additional 67 small numericaldatasets from OpenML. We provide all our code, the trained TabPFN, aninteractive browser demo and a Colab notebook athttps://github.com/automl/TabPFN.\nSamuel Müller",
+    "topics": [
+      3,
+      6
+    ],
+    "source_url": "https://arxiv.org/abs/2207.01848v6"
+  },
+  {
+    "id": 839184,
+    "title": "XGBoost: A Scalable Tree Boosting System",
+    "abstract": "Tree boosting is a highly effective and widely used machine learning method.In this paper, we describe a scalable end-to-end tree boosting system calledXGBoost, which is used widely by data scientists to achieve state-of-the-artresults on many machine learning challenges. We propose a novel sparsity-awarealgorithm for sparse data and weighted quantile sketch for approximate treelearning. More importantly, we provide insights on cache access patterns, datacompression and sharding to build a scalable tree boosting system. Bycombining these insights, XGBoost scales beyond billions of examples using farfewer resources than existing systems.\nCarlos Guestrin\nTianqi Chen",
+    "topics": [
+      3,
+      4
+    ],
+    "source_url": "http://arxiv.org/abs/1603.02754v3"
+  },
+  {
+    "id": 163483,
+    "title": "CatBoost: unbiased boosting with categorical features",
+    "abstract": "This paper presents the key algorithmic techniques behind CatBoost, a newgradient boosting toolkit. Their combination leads to CatBoost outperformingother publicly available boosting implementations in terms of quality on avariety of datasets. Two critical algorithmic advances introduced in CatBoostare the implementation of ordered boosting, a permutation-driven alternativeto the classic algorithm, and an innovative algorithm for processingcategorical features. Both techniques were created to fight a prediction shiftcaused by a special kind of target leakage present in all currently existingimplementations of gradient boosting algorithms. In this paper, we provide adetailed analysis of this problem and demonstrate that proposed algorithmssolve it effectively, leading to excellent empirical results.",
+    "topics": [
+      3,
+      4
+    ],
+    "source_url": "http://arxiv.org/abs/1706.09516v5"
+  },
+  {
+    "id": 479613,
+    "title": "LightGBM: A Highly Efficient Gradient Boosting Decision Tree",
+    "abstract": "Gradient Boosting Decision Tree (GBDT) is a popular machine learningalgorithm, and has quite a few effective implementations such as XGBoost andpGBRT. Although many engineering optimizations have been adopted in theseimplementations, the efficiency and scalability are still unsatisfactory whenthe feature dimension is high and data size is large. A major reason is thatfor each feature, they need to scan all the data instances to estimate theinformation gain of all possible split points, which is very time consuming.To tackle this problem, we propose two novel techniques: emph{Gradient-basedOne-Side Sampling} (GOSS) and emph{Exclusive Feature Bundling} (EFB). WithGOSS, we exclude a significant proportion of data instances with smallgradients, and only use the rest to estimate the information gain. We provethat, since the data instances with larger gradients play a more importantrole in the computation of information gain, GOSS can obtain quite accurateestimation of the information gain with a much smaller data size. With EFB, webundle mutually exclusive features (i.e., they rarely take nonzero valuessimultaneously), to reduce the number of features. We prove that finding theoptimal bundling of exclusive features is NP-hard, but a greedy algorithm canachieve quite good approximation ratio (and thus can effectively reduce thenumber of features without hurting the accuracy of split point determinationby much). We call our new GBDT implementation with GOSS and EFBemph{LightGBM}. Our experiments on multiple public datasets show that,LightGBM speeds up the training process of conventional GBDT by up to over 20times while achieving almost the same accuracy.\nTie-Yan Liu",
+    "topics": [
+      3,
+      4
+    ],
+    "source_url": "http://papers.nips.cc/paper/6907-lightgbm-a-highly-efficient-gradient-boosting-decision-tree"
+  },
+  {
+    "id": 992420,
+    "title": "TabNet: Attentive Interpretable Tabular Learning",
+    "abstract": "We propose a novel high-performance and interpretable canonical deep tabulardata learning architecture, TabNet. TabNet uses sequential attention to choosewhich features to reason from at each decision step, enabling interpretabilityand more efficient learning as the learning capacity is used for the mostsalient features. We demonstrate that TabNet outperforms other neural networkand decision tree variants on a wide range of non-performance-saturatedtabular datasets and yields interpretable feature attributions plus insightsinto the global model behavior. Finally, for the first time to our knowledge,we demonstrate self-supervised learning for tabular data, significantlyimproving performance with unsupervised representation learning when unlabeleddata is abundant.\nSercan O. Arik",
+    "topics": [
+      3,
+      6
+    ],
+    "source_url": "https://arxiv.org/abs/1908.07442v5"
+  },
+  {
+    "id": 989420,
+    "title": "SAINT: Improved Neural Networks for Tabular Data via Row Attention and Contrastive Pre-Training",
+    "abstract": "Tabular data underpins numerous high-impact applications of machine learningfrom fraud detection to genomics and healthcare. Classical approaches tosolving tabular problems, such as gradient boosting and random forests, arewidely used by practitioners. However, recent deep learning methods haveachieved a degree of performance competitive with popular techniques. Wedevise a hybrid deep learning approach to solving tabular data problems. Ourmethod, SAINT, performs attention over both rows and columns, and it includesan enhanced embedding method. We also study a new contrastive self-supervisedpre-training method for use when labels are scarce. SAINT consistentlyimproves performance over previous deep learning methods, and it evenoutperforms gradient boosting methods, including XGBoost, CatBoost, andLightGBM, on average over a variety of benchmark tasks.",
+    "topics": [
+      3,
+      6
+    ],
+    "source_url": "https://arxiv.org/abs/2106.01342v1"
+  },
+  {
+    "id": 229816,
+    "title": "Deep Ensembles from a Bayesian Perspective",
+    "abstract": "Deep ensembles can be considered as the current state-of-the-art foruncertainty quantification in deep learning. While the approach was originallyproposed as a non-Bayesian technique, arguments supporting its Bayesianfooting have been put forward as well. We show that deep ensembles can beviewed as an approximate Bayesian method by specifying the correspondingassumptions. Our findings lead to an improved approximation which results inan enlarged epistemic part of the uncertainty. Numerical examples suggest thatthe improved approximation can lead to more reliable uncertainties. Analyticalderivations ensure easy calculation of results.",
+    "topics": [
+      4,
+      6
+    ],
+    "source_url": "https://arxiv.org/abs/2105.13283v2"
+  },
+  {
+    "id": 229819,
+    "title": "Deep Ensembles on a Fixed Memory Budget: One Wide Network or Several Thinner Ones?",
+    "abstract": "One of the generally accepted views of modern deep learning is that increasingthe number of parameters usually leads to better quality. The two easiest waysto increase the number of parameters is to increase the size of the network,e.g. width, or to train a deep ensemble; both approaches improve theperformance in practice. In this work, we consider a fixed memory budgetsetting, and investigate, what is more effective: to train a single widenetwork, or to perform a memory split -- to train an ensemble of severalthinner networks, with the same total number of parameters? We find that, forlarge enough budgets, the number of networks in the ensemble, corresponding tothe optimal memory split, is usually larger than one. Interestingly, thiseffect holds for the commonly used sizes of the standard architectures. Forexample, one WideResNet-28-10 achieves significantly worse test accuracy onCIFAR-100 than an ensemble of sixteen thinner WideResNets: 80.6% and 82.52%correspondingly. We call the described effect the Memory Split Advantage andshow that it holds for a variety of datasets and model architectures.",
+    "topics": [
+      4,
+      6
+    ],
+    "source_url": "https://arxiv.org/abs/2005.07292v1"
+  },
+  {
+    "id": 229813,
+    "title": "Deep Ensembles for Low-Data Transfer Learning",
+    "abstract": "In the low-data regime, it is difficult to train good supervised models fromscratch. Instead practitioners turn to pre-trained models, leveraging transferlearning. Ensembling is an empirically and theoretically appealing way toconstruct powerful predictive models, but the predominant approach of trainingmultiple deep networks with different random initialisations collides with theneed for transfer via pre-trained weights. In this work, we study differentways of creating ensembles from pre-trained models. We show that the nature ofpre-training itself is a performant source of diversity, and propose apractical algorithm that efficiently identifies a subset of pre-trained modelsfor any downstream dataset. The approach is simple: Use nearest-neighbouraccuracy to rank pre-trained models, fine-tune the best ones with a smallhyperparameter sweep, and greedily construct an ensemble to minimisevalidation cross-entropy. When evaluated together with strong baselines on 19different downstream tasks (the Visual Task Adaptation Benchmark), thisachieves state-of-the-art performance at a much lower inference budget, evenwhen selecting from over 2,000 pre-trained models. We also assess ourensembles on ImageNet variants and show improved robustness to distributionshift.\nAndré Susano Pinto\nCarlos Riquelme",
+    "topics": [
+      4,
+      6
+    ],
+    "source_url": "https://arxiv.org/abs/2010.06866v2"
+  },
+  {
+    "id": 1040640,
+    "title": "Chronos: Learning the Language of Time Series",
+    "abstract": "We introduce Chronos, a simple yet effective framework for pretrainedprobabilistic time series models. Chronos tokenizes time series values usingscaling and quantization into a fixed vocabulary and trains existingtransformer-based language model architectures on these tokenized time seriesvia the cross-entropy loss. We pretrained Chronos models based on the T5family (ranging from 20M to 710M parameters) on a large collection of publiclyavailable datasets, complemented by a synthetic dataset that we generated viaGaussian processes to improve generalization. In a comprehensive benchmarkconsisting of 42 datasets, and comprising both classical local models and deeplearning methods, we show that Chronos models: (a) significantly outperformother methods on datasets that were part of the training corpus; and (b) havecomparable and occasionally superior zero-shot performance on new datasets,relative to methods that were trained specifically on them. Our resultsdemonstrate that Chronos models can leverage time series data from diversedomains to improve zero-shot accuracy on unseen forecasting tasks, positioningpretrained models as a viable tool to greatly simplify forecasting pipelines.\nHao Wang\nShubham Kapoor\nMichael Bohlke-Schneider",
+    "topics": [
+      5,
+      6
+    ],
+    "source_url": "https://arxiv.org/abs/2403.07815v2"
+  },
+  {
+    "id": 540525,
+    "title": "N-BEATS: Neural basis expansion analysis for interpretable time series forecasting",
+    "abstract": "We focus on solving the univariate times series point forecasting problemusing deep learning. We propose a deep neural architecture based on backwardand forward residual links and a very deep stack of fully-connected layers.The architecture has a number of desirable properties, being interpretable,applicable without modification to a wide array of target domains, and fast totrain. We test the proposed architecture on several well-known datasets,including M3, M4 and TOURISM competition datasets containing time series fromdiverse domains. We demonstrate state-of-the-art performance for twoconfigurations of N-BEATS for all the datasets, improving forecast accuracy by11% over a statistical benchmark and by 3% over last year's winner of the M4competition, a domain-adjusted hand-crafted hybrid between neural network andstatistical time series models. The first configuration of our model does notemploy any time-series-specific components and its performance onheterogeneous datasets strongly suggests that, contrarily to received wisdom,deep learning primitives such as residual blocks are by themselves sufficientto solve a wide range of forecasting problems. Finally, we demonstrate how theproposed architecture can be augmented to provide outputs that areinterpretable without considerable loss in accuracy.",
+    "topics": [
+      5,
+      6
+    ],
+    "source_url": "https://arxiv.org/abs/1905.10437v4"
+  },
+  {
+    "id": 748828,
+    "title": "Temporal Fusion Transformers for Interpretable Multi-horizon Time Series Forecasting",
+    "abstract": "Multi-horizon forecasting problems often contain a complex mix of inputs --including static (i.e. time-invariant) covariates, known future inputs, andother exogenous time series that are only observed historically -- without anyprior information on how they interact with the target. While several deeplearning models have been proposed for multi-step prediction, they typicallycomprise black-box models which do not account for the full range of inputspresent in common scenarios. In this paper, we introduce the Temporal FusionTransformer (TFT) -- a novel attention-based architecture which combines high-performance multi-horizon forecasting with interpretable insights intotemporal dynamics. To learn temporal relationships at different scales, theTFT utilizes recurrent layers for local processing and interpretable self-attention layers for learning long-term dependencies. The TFT also usesspecialized components for the judicious selection of relevant features and aseries of gating layers to suppress unnecessary components, enabling highperformance in a wide range of regimes. On a variety of real-world datasets,we demonstrate significant performance improvements over existing benchmarks,and showcase three practical interpretability use-cases of TFT.\nSercan O. Arik",
+    "topics": [
+      5,
+      6
+    ],
+    "source_url": "https://arxiv.org/abs/1912.09363v3"
+  },
+  {
+    "id": 967533,
+    "title": "Decoupled Weight Decay Regularization",
+    "abstract": "L$_2$ regularization and weight decay regularization are equivalent forstandard stochastic gradient descent (when rescaled by the learning rate), butas we demonstrate this is emph{not} the case for adaptive gradientalgorithms, such as Adam. While common implementations of these algorithmsemploy L$_2$ regularization (often calling it weight decay in what may bemisleading due to the inequivalence we expose), we propose a simplemodification to recover the original formulation of weight decayregularization by emph{decoupling} the weight decay from the optimizationsteps taken w.r.t. the loss function. We provide empirical evidence that ourproposed modification (i) decouples the optimal choice of weight decay factorfrom the setting of the learning rate for both standard SGD and Adam and (ii)substantially improves Adam's generalization performance, allowing it tocompete with SGD with momentum on image classification datasets (on which itwas previously typically outperformed by the latter). Our proposed decoupledweight decay has already been adopted by many researchers, and the communityhas implemented it in TensorFlow and PyTorch; the complete source code for ourexperiments is available at https://github.com/loshchil/AdamW-and-SGDW",
+    "topics": [
+      6,
+      7
+    ],
+    "source_url": "http://arxiv.org/abs/1711.05101v3"
+  },
+  {
+    "id": 969189,
+    "title": "AdaBelief Optimizer: Adapting Stepsizes by the Belief in Observed Gradients",
+    "abstract": "Most popular optimizers for deep learning can be broadly categorized asadaptive methods (e.g. Adam) and accelerated schemes (e.g. stochastic gradientdescent (SGD) with momentum). For many models such as convolutional neuralnetworks (CNNs), adaptive methods typically converge faster but generalizeworse compared to SGD; for complex settings such as generative adversarialnetworks (GANs), adaptive methods are typically the default because of theirstability.We propose AdaBelief to simultaneously achieve three goals: fastconvergence as in adaptive methods, good generalization as in SGD, andtraining stability. The intuition for AdaBelief is to adapt the stepsizeaccording to the belief in the current gradient direction. Viewing theexponential moving average (EMA) of the noisy gradient as the prediction ofthe gradient at the next time step, if the observed gradient greatly deviatesfrom the prediction, we distrust the current observation and take a smallstep; if the observed gradient is close to the prediction, we trust it andtake a large step. We validate AdaBelief in extensive experiments, showingthat it outperforms other methods with fast convergence and high accuracy onimage classification and language modeling. Specifically, on ImageNet,AdaBelief achieves comparable accuracy to SGD. Furthermore, in the training ofa GAN on Cifar10, AdaBelief demonstrates high stability and improves thequality of generated samples compared to a well-tuned Adam optimizer. Code isavailable at https://github.com/juntang-zhuang/Adabelief-Optimizer\nJuntang Zhuang\nNicha Dvornek",
+    "topics": [
+      6,
+      7
+    ],
+    "source_url": "https://arxiv.org/abs/2010.07468v5"
+  },
+  {
+    "id": 982507,
+    "title": "Lookahead Optimizer: k steps forward, 1 step back",
+    "abstract": "The vast majority of successful deep neural networks are trained usingvariants of stochastic gradient descent (SGD) algorithms. Recent attempts toimprove SGD can be broadly categorized into two approaches: (1) adaptivelearning rate schemes, such as AdaGrad and Adam, and (2) accelerated schemes,such as heavy-ball and Nesterov momentum. In this paper, we propose a newoptimization algorithm, Lookahead, that is orthogonal to these previousapproaches and iteratively updates two sets of weights. Intuitively, thealgorithm chooses a search direction by looking ahead at the sequence of fastweights generated by another optimizer. We show that Lookahead improves thelearning stability and lowers the variance of its inner optimizer withnegligible computation and memory cost. We empirically demonstrate Lookaheadcan significantly improve the performance of SGD and Adam, even with theirdefault hyperparameter settings on ImageNet, CIFAR-10/100, neural machinetranslation, and Penn Treebank.\nGeoffrey Hinton",
+    "topics": [
+      6,
+      7
+    ],
+    "source_url": "https://arxiv.org/abs/1907.08610v2"
+  },
+  {
+    "id": 990598,
+    "title": "Sharpness-Aware Minimization for Efficiently Improving Generalization",
+    "abstract": "In today's heavily overparameterized models, the value of the training lossprovides few guarantees on model generalization ability. Indeed, optimizingonly the training loss value, as is commonly done, can easily lead tosuboptimal model quality. Motivated by prior work connecting the geometry ofthe loss landscape and generalization, we introduce a novel, effectiveprocedure for instead simultaneously minimizing loss value and loss sharpness.In particular, our procedure, Sharpness-Aware Minimization (SAM), seeksparameters that lie in neighborhoods having uniformly low loss; thisformulation results in a min-max optimization problem on which gradientdescent can be performed efficiently. We present empirical results showingthat SAM improves model generalization across a variety of benchmark datasets(e.g., CIFAR-10, CIFAR-100, ImageNet, finetuning tasks) and models, yieldingnovel state-of-the-art performance for several. Additionally, we find that SAMnatively provides robustness to label noise on par with that provided bystate-of-the-art procedures that specifically target learning with noisylabels. We open source our code at url{https://github.com/google-research/sam}.",
+    "topics": [
+      6,
+      7
+    ],
+    "source_url": "https://arxiv.org/abs/2010.01412v3"
+  },
+  {
+    "id": 1244777,
+    "title": "Revisiting RadioGalaxyNET: modern detectors for radio galaxy detection and host identification",
+    "abstract": "RadioGalaxyNET is the public benchmark for finding extended radio galaxies in EMU pilot-survey images, classifying them and locating their infrared hosts. Its best published results date from 2023: 54.5 box AP (Gal-YOLOv8) and 48.1 host keypoint AP (Gal-DINO). We train three current detectors, D-FINE-seg, YOLO26-pose and RF-DETR, on the same data and score them with the benchmark's own evaluation code, which reproduces the published Gal-DINO numbers exactly. All exceed the published results. D-FINE-seg M reaches 67.1 box AP and 72.4 host AP, 12.6 and 24.3 points above the best published results, and the highest host AP of the detectors we tested; on boxes it is level with YOLO26. Its host lead over YOLO26 comes from host-centered images, which make up most of the benchmark. End to end, D-FINE-seg S is the fastest model at 1.9 ms per image; engine against engine, YOLO26 is faster at the same size. We also report what matters for anyone using the benchmark: its scoring protocol adds 5 to 10 AP, its host labels sit at the image center, its box labels are offset from the image by 1.5 pixels, and its images can be rebuilt from the public survey data, which recovers sky positions and doubles as extra training data. We suggest that future work report host identification F1, as a measure closer to catalog use: D-FINE-seg M 71.8, YOLO26-pose M 70.5, RF-DETR 63.8, Gal-DINO 59.2.",
+    "topics": [],
+    "source_url": "https://arxiv.org/abs/2611.29798"
+  },
+  {
+    "id": 1244784,
+    "title": "Same Seed, Different Picture? Deciding Early at Low Resolution for Seed-Faithful Few-Step Flow Sampling",
+    "abstract": "Few-step samplers make large text-to-image flow models fast, but from the same noise they no longer generate the image of the standard 50-step sampler. Subjects, attributes and layout change, not just fine detail. We trace this loss of seed fidelity to the start of sampling. The coarse part of the initial noise decides coarse structure first, while the noise level is still above 0.9. Few-step samplers cross this range in their first steps, which account for 25-52% of their distance to the 50-step reference. Because this decision is coarse, a half-resolution run from the same coarse noise can make nearly the same decision at a third of the cost. We therefore propose Decide-then-Render (DtR), a training-free sampler that decides the composition in a few low-resolution steps, rebuilds the full-resolution state with the seed's own noise and renders the details. On 4 large models, DtR runs 11-25times faster than the reference sampler. At each speed-up, it is closer to the reference and rated higher by ImageReward than every compared sampler, including few-step schedules calibrated per budget and published multi-resolution samplers. On FLUX.1-dev, it remains the most faithful sampler down to about 8times, ahead of caching accelerators. A user study on this model found DtR's samples closer to the reference in 86% of pairwise trials. DtR transfers to a held-out model and to video, and distilled models can serve as its renderers. Project link: https://duanhuiran.github.io/DtR",
+    "topics": [],
+    "source_url": "https://arxiv.org/abs/2611.30728"
+  },
+  {
+    "id": 1244790,
+    "title": "RoboHarness-RL: Agentic Reinforcement Learning for VLM-Based Robot Manipulation",
+    "abstract": "Agentic harnesses enable frontier vision-language models (VLMs) to manipulate robots through perception, planning, and control tools, yet achieving comparable performance with compact open-weight VLMs remains challenging. We present RoboHarness-RL, an agentic reinforcement learning framework for improving VLM-based robot manipulation through tool calls. Starting from supervised fine-tuning on successful teacher demonstrations, the VLM further improves through multi-turn reinforcement learning with task-outcome rewards, without relying on vision-language-action models or world action models. To support efficient multi-turn training, we develop LiteHarness, which uses hierarchical memory to keep interaction contexts compact while preserving task performance. With Qwen3.5-9B, RL raises success from 31.2% to 44.0% on RoboTwin 2.0 and from 57.8% to 73.3% on LIBERO-Pro; these gains extend to randomized RoboTwin scenes unseen during training (26.4% to 38.0%). Behavioral analysis further shows that RL reduces repetitive-call rates by up to 4times, shortens successful executions, and improves recovery from negative feedback. Project page: https://aim-uofa.github.io/RoboHarness-RL/",
+    "topics": [],
+    "source_url": "https://arxiv.org/abs/2611.32016"
+  },
+  {
+    "id": 1244808,
+    "title": "WISER-RL: A Wake-Sleep Learning Mechanism for Robot Reinforcement Learning from One Demonstration",
+    "abstract": "A robot learning from one human demonstration may rarely succeed on its own, leaving reinforcement learning (RL) with little reward feedback. We introduce WISER-RL ({W}ake--sleep policy improvement loop, {I}mitation, and {S}elective {E}xperience {R}eplay), a composite reinforcement learning framework that turns assisted practice into autonomous control. During wake, GPTDAgger monitors disagreement among actions sampled by a diffusion policy. When disagreement crosses a threshold, a frozen GPT controller uses retrieved experience to continue the episode. During sleep, Conflict-Aware Experience Reweighting (CAER) compares visually matched successful trajectories and downweights conflicting action windows with more steps remaining to success. The policy imitates the reweighted successes and learns from both successes and failures through offline advantage-guided RL before collecting the next round. After final online PPO refinement, the autonomous policy succeeded in 100% evaluations on each of six LIBERO tasks and 100% trials on each of two real-robot tasks.",
+    "topics": [],
+    "source_url": "https://arxiv.org/abs/2611.34043"
+  },
+  {
+    "id": 1244818,
+    "title": "Eidetic Code World Model",
+    "abstract": "Executable code can preserve a world's structural layout, yet video renderers frequently alter the appearance of previously visited places once they leave the camera view. We present Paintress, a code-conditioned world model that couples an executable geometric proxy with an independently parameterized 3D Gaussian appearance memory in a shared metric coordinate frame. While the proxy enforces structural and visibility constraints, 3D Gaussians capture the visual realization synthesized by emitted observations. To balance stable incremental fusion with consistent readout, Paintress separates writing from reading: newly emitted frames update a persistent raw Gaussian map under confidence-gated selection, whereas a cloned reader copy is globally refined against the observation archive and rendered with coverage masks to condition generation. We also introduce Expedition-33, a benchmark for generated-appearance retention across 11 static scenes, five route families, and 15, 30, and 60 s target absences (165 settings per system). Excluded from the opening image, targets are synthesized during a shared prefix and scored against each system's own first visit at matched return cameras. Across ten systems (1,650 videos), Paintress achieves 0.1220 ROI-LPIPS, 0.0613 MAE, and 52.12% detail retention (vs. 0.2731, 0.1401, and 10.91% for CWM), with lower discrepancy at 60 s (0.1630) than CWM, AgentGarten, and Lyra 2.0 achieve at 15 s.",
+    "topics": [],
+    "source_url": "https://arxiv.org/abs/2611.28878"
+  },
+  {
+    "id": 1244822,
+    "title": "Real2Worlds2Real: Scaling Self-Improving Agentic Real2Sim2Real for Robot Manipulation",
+    "abstract": "Scaling robot manipulation learning remains challenging due to the high cost of collecting real-world interaction data. Real-to-Sim-to-Real (Real2Sim2Real) offers a promising route by enabling policy learning in simulation grounded in real-world observations, yet scaling this paradigm across diverse tasks and physical interactions remains difficult. We introduce Real2Worlds2Real, a self-improving agentic framework that integrates scalable simulation-world construction with policy development. Given limited visual observations and task descriptions, its tool-orchestration harness constructs faithful digital twins and expands them into diverse, physically executable digital cousins. The agent adaptively selects tools and revisits construction decisions, using visual and execution feedback to refine geometry and physical behavior. Building on these worlds, the agent orchestrates policy development by coordinating data generation, policy learning, and refinement based on task requirements and simulation rollout feedback. Across both stages, the agent distills validated procedures into reusable skills that guide subsequent tasks. Experiments demonstrate improved world fidelity and successful real-world policy transfer, with performance gains from increasing world diversity and interaction-data volume. Skill reuse further improves world-building efficiency and long-horizon task success.",
+    "topics": [],
+    "source_url": "https://arxiv.org/abs/2611.31098"
+  },
+  {
+    "id": 1244845,
+    "title": "IrisMix: Compositional Makeup Transfer and Editing with Layered Diffusion",
+    "abstract": "Makeup design involves combining references, refining individual parts, and revisiting earlier choices. Diffusion-based makeup transfer produces realistic results, but its flattened outputs keep no explicit makeup, so subsequent revisions may require another generation pass that can alter identity and accepted regions. We introduce IrisMix, which couples explicit makeup layers for editing with diffusion rendering for appearance adaptation. One diffusion transformer with dual LoRAs first decomposes each reference into a bare face and reusable color and coverage layers by triangulation matting. After layers from one or more references are aligned and composed on the source face that receives the makeup, the same transformer renders the composite, correcting compositing artifacts and adapting the appearance to facial geometry and scene illumination. Because occluders are layers too, glasses can be lifted off before transfer and restored afterwards. The rendered result is an editable layer over the source face, so color, strength and selected regions can be adjusted without resampling. When a change needs another render, IrisMix recomposes cached layers on the source face instead of editing previous outputs. To train the decomposer and renderer, we construct LayerBeauty, which pairs portraits with explicit compositing layers: bare-first synthesis gives independent bare targets for everyday makeup, and makeup-first synthesis keeps intricate artistic designs. The decomposer beats layered and non-layered methods; composing its layers alone preserves identity best on three transfer benchmarks, and rendering further improves design fidelity. IrisMix decomposes and renders a full look in under 4 s, and over repeated edits it drifts far less in never-edited regions, enabling interactive and personalized makeup design.",
+    "topics": [],
+    "source_url": "https://arxiv.org/abs/2611.35956"
+  },
+  {
+    "id": 1244849,
+    "title": "ZETA: Towards Real-time AGI in the Frontier AAA Game with Zeroth Embodied Task Agent",
+    "abstract": "Frontier AAA games provide a challenging testbed for artificial general intelligence (AGI), requiring agents to master diverse skills, interact with dynamic environments in real time, and pursue complex objectives over extended temporal horizons. While recent game agents have demonstrated promising capabilities in small-scale games and isolated segments of AAA titles, sustained gameplay remains challenging due to highly state-dependent action semantics and the tension between real-time responsiveness and long-horizon reasoning. To address these challenges, we introduce ZETA (Zeroth Embodied Task Agent), a generalist embodied agent powered by our trained vision-language model, MOSS-ZETA-preview. ZETA adopts a dual-system architecture that decouples fast, reactive control (System 1) from long-horizon reasoning and memory management (System 2), allowing the agent to respond to immediate environmental changes while maintaining persistent task awareness. Furthermore, we introduce a dual-path inference infrastructure that addresses KV cache inconsistency arising from history compression, enabling efficient inference over prolonged interactions. ZETA successfully completes 20 hours of main-story gameplay in Grand Theft Auto V (GTA V) and demonstrates promising cross-game generalization to Grand Theft Auto VI (GTA VI) in live-streamed gameplay. We release our dual-system agent framework and inference infrastructure, with the model weights to follow upon the official model release. As a bonus, we release gameplay trajectories collected by ZETA in GTA VI to facilitate future research on world models.",
+    "topics": [],
+    "source_url": "https://arxiv.org/abs/2611.36517"
+  },
+  {
+    "id": 1244855,
+    "title": "Kiln: Asynchronous Flow for Artist Mesh Generation, Editing, and Refinement",
+    "abstract": "Recent advances in artist-style mesh generation have demonstrated the potential of diffusion models built on continuous mesh representations. Despite this progress, preserving topological integrity while enabling local editing and explicit complexity control remains challenging: existing methods frequently suffer from fragmented surfaces or holes, and offer limited support for localized revisions. In this paper, we present Kiln, a shape-conditioned framework for mesh generation, editing, and refinement. Specifically, Kiln introduces a spatially addressable mesh variational autoencoder (VAE) that binds vertex latents to 3D anchors, paired with an asynchronous flow matching model that selectively updates target states while keeping the rest fixed. This design enables seamless local editing, topology refinement, and explicit control over vertex count within a unified architecture supporting both triangle and quad meshes. Extensive experiments demonstrate that Kiln achieves competitive geometric fidelity and superior topological quality across both triangle and quad mesh generation tasks, while showcasing strong capabilities in local editing and topology refinement.",
+    "topics": [],
+    "source_url": "https://arxiv.org/abs/2611.37349"
+  },
+  {
+    "id": 1244857,
+    "title": "Mundo: Towards Customizable World Models",
+    "abstract": "World models simulate how environments evolve under actions and physical conditions. Existing video models capture rich appearance and motion priors, but implicit scene states limit direct control over the objects and physical properties that determine an interaction. We present Mundo, a customizable world model that represents objects and their physical properties in an editable, executable scene program. Given context views of a scene, a vision-language agent recovers the object layout and refines it through automatic visual verification and numerical fitting. The program separates spatial layout and physical properties from appearance, allowing a coarse geometric proxy to support interaction while the images retain scene detail. Executing the program computes motion and contact under specified actions, forces, and physical settings. The resulting states are rendered as proxy frames that guide a video model, with the context views providing appearance references. Mundo supports spatial exploration and controllable physical simulation, while outperforming existing methods in 3D proxy reconstruction and camera-controlled video generation.",
+    "topics": [],
+    "source_url": "https://arxiv.org/abs/2611.37932"
+  },
+  {
+    "id": 1244862,
+    "title": "TERZI: Three-dimensional Garment Generation and Retargeting via Optimization-free Inference",
+    "abstract": "Virtual try-on, animation and garment retargeting need clothing as an independent asset, yet single-image methods either fuse body and clothing into one surface or recover garments through per-subject optimization taking 10--46 minutes per image followed by post-hoc collision fixes. We present TERZI, a generative framework that reconstructs decomposable 3D garment meshes conditioned on a given parametric body model and on garment appearance extracted from a single image. Two body-conditioned flow-matching transformers, operating in a sparse structured 3D latent space, first predict the cells the garment occupies, then the surface geometry inside them. The garments are separate from the conditioning body by construction, and image masks select an individual garment or the complete outfit. The image determines which garment is generated, and the body determines its pose and shape. With the body estimated from the image, the model reconstructs the garment; with a different body, the same model generates the garment directly in the new pose or body shape, without skinning or simulation. A differentiable penetration penalty between the decoded garment surface and the conditioning body makes the generator itself collision-aware, so no separate collision-correction stage is needed at inference. Trained only on synthetic data, our method generalizes to real, in-the-wild images and achieves state-of-the-art accuracy on generation and retargeting (garment Chamfer distance 1.48 cm vs 1.88 cm for the strongest baseline on 4D-DRESS). A distilled one-step student generates an outfit in 0.1 s, with comparable accuracy. We commit to releasing the training code, model weights, and config files for full reproducibility. Project page: https://emirhanbilgic.github.io/TERZI/",
+    "topics": [],
+    "source_url": "https://arxiv.org/abs/2611.38028"
+  },
+  {
+    "id": 1244880,
+    "title": "EmbodiedBrain: 3D Visual Harness for Embodied Agents",
+    "abstract": "What do embodied agents call for in a 3D visual harness? To unleash the capabilities of existing vision--language models (VLMs) for embodied decision-making, we present EmbodiedBrain, a 3D visual harness that combines a model-managed memory bank, a flexible joint action space and pluggable task interfaces. The memory bank retains task-relevant information, including progress records, object locations, visual evidence and scene knowledge, while stored locations are visualized on bird's-eye views (BEV) alongside scene geometry and interaction history. Through joint action space, the model actively manages the memory bank and selects navigation targets by pointing in overhead view or BEV. Moreover, pluggable task interfaces then translate model actions into task-specific operations, adapting EmbodiedBrain to multiple embodied tasks. Experiments across vision-and-language navigation, object-goal navigation, lifelong tasks, embodied question answering and interaction tasks show competitive results without task-specific policy fine-tuning. Deployment on a Unitree G1 further validates EmbodiedBrain's effectiveness on a real-world long-horizon task requiring planning and memory. Further analyses offer insights into the design principles underlying its effectiveness. Code will be released.",
+    "topics": [],
+    "source_url": "https://arxiv.org/abs/2611.39655"
+  },
+  {
+    "id": 1244907,
+    "title": "MediaStormBench-CameraLog: Can Multimodal Models Identify a Camera's Log Curve?",
+    "abstract": "MediaStormBench is a multimodal benchmark for real-world film and television production, with each subset drawn from MediaStorm's day-to-day work. We release its first subset, MediaStormBench-CameraLog (CameraLogBench), on a common foundational task in footage ingest and initial color grading: identifying the Log curve of a clip without metadata. Cameras record Log footage by compressing a wide range of scene light into code values with a vendor-defined logarithmic curve, and color can be restored correctly only once that curve is known. The curve, however, is recorded only in file metadata, easily lost in transcoding and team hand-offs. A colorist then has to try candidate curves one by one against a waveform scope, and a wrong choice shifts the tones and colors of the whole clip. Recovering the curve from the image alone is challenging, because vendor curves cluster tightly in code value and are coupled with unknown exposure. CameraLogBench is built on professionally shot footage and tests whether multimodal models can identify the curve, with a probe that removes the correct option to expose guessing from priors. Because every candidate curve is strictly defined by a published vendor formula, we derive four controls from one implementation of these formulas: graded negatives, synthetic frames of identical scenes, in-context specification digests, and a training-free formula baseline, which together decouple semantic priors from photometric measurement. Across 11 models, real-footage accuracy barely exceeds always guessing the most frequent curve; when the correct option is removed, models almost never abstain, revealing heavy reliance on scene and brand priors. Supplying the vendor specification sharply improves recognition on calibrated charts but hardly helps on natural images without a photometric reference, exposing a gap between reading a specification and measuring pixels.",
+    "topics": [],
+    "source_url": "https://arxiv.org/abs/2611.32172"
+  },
+  {
+    "id": 1244910,
+    "title": "A Mesh to Remember: Persistent Appearance for Interactive Video Worlds",
+    "abstract": "Video world models synthesize photorealistic observations in response to user actions but struggle to remain consistent over long interactions. Coding agents and text-to-3D models instead generate explicit 3D worlds whose geometry and state persist by construction, but whose appearance falls far short of photorealism. Recent methods combine the strengths of both by rendering such worlds into coarse proxies that guide a video model. However, since these proxies only specify where things are, the renderer must invent what they look like as the world is explored, and anything it forgets is reinvented when a surface reappears. Our key insight is that a mesh identifies which surface each pixel shows, across frames and views, even as objects move, allowing it to serve as an address for what the renderer generates. We propose M2R (Mesh to Remember), a few-step causal video renderer that stores its own features on the surfaces they depict, in each object's frame, and retrieves them by rasterizing the mesh whenever those surfaces come back into view. Appearance thus travels with objects wherever they move, persists across revisits, and is shared by every agent that observes it, while memory grows with the surfaces seen instead of the number of frames. Trained only on synthetic data, M2R transfers zero-shot to real indoor scans and to worlds authored by coding agents. It outperforms state-of-the-art methods in consistency across static, dynamic, and multi-agent benchmarks, more than doubling object permanence and nearly doubling cross-agent consistency, while rendering 720p video in real time (40 FPS).",
+    "topics": [],
+    "source_url": "https://arxiv.org/abs/2611.32445"
+  },
+  {
+    "id": 1244918,
+    "title": "CoSMo: A Compact Spectral Space of Body Motion in Video",
+    "abstract": "We introduce CoSMo, a compact spectral space of body motion in video, in which each motion is a single code that can be compared and edited without training, transferred to a new subject, interpolated, composed, scaled in intensity and detail, or sampled anew. Our encoder expresses how a clip's DINOv2 features change over time in a fixed temporal basis, the discrete cosine transform (DCT), and compresses this change into 384 numbers. Because each frequency band is the same cosine pattern in every code, codes are aligned in time, ordered from coarse to fine, and can be blended or added without matching frames. What stays constant over a clip cancels, and keeping fewer frequencies leaves less of the performer and scene. The encoder is trained on real videos and on synthetic motions of several characters, and lightweight adapters let a frozen image-to-video model render any code with any subject. On unseen videos, our code ranks the same motion on other bodies higher than DisMo, a per-frame representation, while its nearest neighbors show the same performer about 40% less often with a seven times more compact code. In generation, without per-motion training, CoSMo transfers motion more faithfully than FlexiAct and a text-prompt baseline, at least as faithfully as DisMo on automatic metrics and clearly better between humanoid bodies, and its blends keep much more of both source motions than DisMo's. Users rank CoSMo first nearly twice as often as DisMo for motion transfer (59% vs. 30%), place it top-two 94% of the time, and prefer it in 76% of the interpolation comparisons.",
+    "topics": [],
+    "source_url": "https://arxiv.org/abs/2611.33296"
+  },
+  {
+    "id": 1244925,
+    "title": "Streaming Tax: Can Streaming VLMs Replace Their Offline Parents?",
+    "abstract": "Most vision-language models (VLMs) specialize in offline video understanding; in contrast, their post-trained versions, streaming VLMs, can perform live interactions. We investigate whether streaming VLMs can replace their offline parent models on offline tasks. Such replacement could reduce deployment costs and improve efficiency. We propose Streaming Tax to systematically evaluate streaming VLMs on offline tasks. Our exploration spans three core dimensions: understanding, trustworthiness, and generalization across 15 benchmarks. Our findings reveal a critical gap between offline capability preservation and practical replaceability. This gap emerges at two stages: streaming adaptation can alter trustworthy behavior even when offline understanding is largely preserved, while the native streaming protocol can introduce further performance losses. Our analyses show that some of these losses arise from restricted access to historical visual evidence and failures to deliver usable responses. Importantly, regarding safety, streaming models often leave both harmful and legitimate requests unanswered rather than genuinely refusing unsafe ones. We then propose Stream++, a training-free plugin to improve streaming VLMs on offline tasks.",
+    "topics": [],
+    "source_url": "https://arxiv.org/abs/2611.33474"
+  },
+  {
+    "id": 1244936,
+    "title": "DecisionReplay: A Corpus and Offline Simulator for Ensembling Decision Models",
+    "abstract": "Comparing ensembles, routers and cascades requires the output of every model on every item, and its cost. Stored collections built for routing keep no per-option probabilities. We provide a dataset on which ensemble methods, routers and cascades are simulated quickly, without new model calls. DecisionReplay holds the probability vectors of 17 commercial decision models, endpoints that return a probability for every answer option, on 35 benchmarks, with the token counts, billed cost and measured latency of every call, all released. A deterministic simulator replays any policy that selects, combines or cascades them. One well-chosen model per benchmark is hard to beat: pooling all models loses 2.7 accuracy points to it, and stacking gains 1.0 points at 3.4 times its cost. The models are wrong together: two that are both wrong choose the same wrong option in 72% of cases. The best router matches that model at 64% of its cost, and certified early exit cuts the cost of a stacked ensemble by 43% without changing an answer. DecisionReplay makes it cheap and fast to test whether a new method changes these results.",
+    "topics": [],
+    "source_url": "https://arxiv.org/abs/2611.34627"
+  },
+  {
+    "id": 1244944,
+    "title": "EponaX: Recipes for Training and Deploying World-Action Models in the Real World",
+    "abstract": "World-action models promise to turn predictive scene representations directly into driving decisions. Deploying these models on real vehicles requires processing multi-camera context and long-horizon dynamics within the onboard computation budget. The planner must also retrieve the right evidence as its trajectory hypothesis evolves. We introduce EponaX, which scales world-action modeling by rethinking how driving evidence is represented and converted into action. Our approach preserves fine-grained visual evidence, compresses calibrated surround observations into a compact multi-view representation, and jointly models these visual features with semantically aligned structured navigation. Predicting future appearance, geometry, and semantics during training encourages the shared backbone to encode long-horizon scene dynamics, while deployment retains only the trajectory pathway. For action generation, EponaX couples a compact trajectory latent with the complete backbone hierarchy, while TrajLoop updates block-local conditions as the trajectory hypothesis evolves. Trained on approximately 35K hours of real-world driving data, EponaX achieves 91.9 PDMS on NAVSIM v1 before GRPO and 92.5 PDMS after GRPO. On NAVSIM v2, it achieves 91.8 EPDMS on navtest after GRPO and a combined 48.3 EPDMS on navhard. EponaX sustains onboard planning at 10 Hz over approximately 240 km across four urban routes, averaging 3-5 safety-related driver interventions per 100 km.",
+    "topics": [],
+    "source_url": "https://arxiv.org/abs/2611.35081"
+  },
+  {
+    "id": 1244950,
+    "title": "Metric 4D Modeling for Embodied Perception",
+    "abstract": "Metric 3D geometry and motion are essential for embodied reasoning. Yet existing feedforward 4D models underuse synchronized views and calibrated cameras available to embodied systems. We introduce SCALE4D, a unified feedforward model that predicts metric 3D geometry and trajectories from single- or multiview videos, with optional camera conditioning. A shared point-query representation integrates spatiotemporal attention and cross-view fusion, while metric camera positional encoding incorporates calibrated geometry without compromising physical scale. Geometry-preserving scale augmentation encourages the model to use camera baselines for metric prediction. Beyond supervised learning, SCALE4D's flexible camera conditioning enables asymmetric self-training, where stronger camera-conditioned predictions supervise RGB-only inference on unlabeled videos. Across egocentric and robotic benchmarks, SCALE4D achieves strong metric tracking and depth without ground-truth scale alignment. We further demonstrate zero-shot generalization to larger numbers of views, with performance continuing to improve beyond the maximum of three views seen during training.",
+    "topics": [],
+    "source_url": "https://arxiv.org/abs/2611.35119"
+  },
+  {
+    "id": 1244956,
+    "title": "VideoCoS: When Do Executable World States Help Video Reasoning and Generation?",
+    "abstract": "Video reasoning and generation often depend on the underlying world state, e.g., scene entities, their spatial layouts, and object and camera motion. We investigate whether and when representing this state as an executable program improves video reasoning, generation, and embodied planning. We introduce a unified read-write formulation that casts reasoning as state queries and generation as state edits, alongside Video Reasoning and Generation via Code States (VideoCoS), a decoupled agentic framework operating via Blender code. A perception-grounded codification agent first reconstructs a reusable scene program from raw video. A separate reasoning agent then works from this program alone, isolating the effect of the state, and reads it to answer questions or writes to it via edits, simulation, and rendering. Across seven read and write task families, three findings emerge. (1) Executable states help when a task reduces to explicit geometric operations on 3D structure, such as imagined-viewpoint reasoning, novel-view rendering, and rigid object placement. (2) They fall short when answers combine several noisy state estimates (e.g., object order) or depend on physical realism, such as hand interaction, fluids, and photorealism. (3) Executable states outperform raw perception inputs, and their effectiveness in reasoning depends on the accuracy of task-relevant information rather than visual fidelity. Different tasks tolerate different levels of reconstruction error. We hope our study motivates hybrid world models that combine the complementary strengths of executable code and diffusion models, where code maintains persistent scene structure and supports planning, and diffusion models handle photorealistic and non-rigid rendering.",
+    "topics": [],
+    "source_url": "https://arxiv.org/abs/2611.35375"
+  },
+  {
+    "id": 1244961,
+    "title": "TACO-Zero: Zero-Shot Multi-Reference Compositional Video Editing",
+    "abstract": "Instruction-based video editing changes a clip with words, and reference images show what words cannot describe. Moreover, users often ask for several edits at once, some with references. Existing editors drop or entangle instructions and their references, and training them to compose edits means rebuilding compositional data for every new task. We instead compose edits zero-shot with a frozen single-instruction editor. Our cross-attention analysis shows: (i) each instruction alone finds its target and lands its edit, (ii) a joint prompt locates every target but entangles the instructions, and (iii) separate contexts keep the edits apart but weaken them, since each region splits its attention over all contexts. Building on these, we propose TACO-Zero (Token Assignment for COmpositional video editing), which encodes each instruction separately and finds its target region from cross-attention over a few denoising steps. It then renders all edits at once, assigning each region's video tokens to attend only to its own instruction and reference. TACO-Zero plugs into cross-attention DiTs and MMDiTs without any additional training. Since existing benchmarks lack references or thin out as the number of instructions grows, we build TACO-Bench, a benchmark with 500 records balanced over two to five instructions and one to five references, and each instruction scored on its own. TACO-Zero lifts the share of landed edits from 24.51% to 37.20% on Kiwi-Edit and from 54.11% to 57.37% on JoyAI-Video-Edit.",
+    "topics": [],
+    "source_url": "https://arxiv.org/abs/2611.35430"
+  },
+  {
+    "id": 1244969,
+    "title": "Endogenous and Exogenous Memory for World Action Models",
+    "abstract": "World action models (WAMs) are effective at short-horizon manipulation skills, but extending them to long-horizon tasks requires remembering earlier information that is no longer visible. Existing methods typically either retain all past frames, or compress frames by their position in the episode rather than by their content, or select what to keep by content but rely on additional supervision. Moreover, even when the relevant frame is kept, an unexpected event, which cannot be predicted from the observed history, is often visible in a small region for only a few frames, so the policy may not attend to it. To address both limitations, we present EM-WAM, a world action model with two complementary memories, which use the video expert's own signals without additional supervision. Specifically, the endogenous memory is driven top-down by the task goal and records how the state changes as the task progresses. It uses a state-refresh score from the gated layers of the video expert to retain informative frames in full and compress the others into a few visual summary tokens. The exogenous memory is driven bottom-up by unexpected events. It stores these events and uses them to modulate the action expert, even after they are no longer visible. To evaluate how a policy maintains and updates its memory, we introduce RMBench-Dynamic, a benchmark of eight dual-arm manipulation tasks with unexpected events. Experiments show that EM-WAM achieves state-of-the-art performance on both RMBench (81.7%) and RMBench-Dynamic (58.8%), and succeeds in 57 of 60 real-robot trials.",
+    "topics": [],
+    "source_url": "https://arxiv.org/abs/2611.35690"
+  },
+  {
+    "id": 1244974,
+    "title": "RawMoment: Recovering the Sharp Moment via Generative RAW-to-RGB Deblurring",
+    "abstract": "Jointly performing motion deblurring and image signal processing on RAW measurements is challenging. Progress is limited by insufficient scene, motion, and camera diversity in paired datasets, while existing methods have yet to fully exploit pretrained generative priors for this joint task. We present RawMoment, which brings together motion supervision from real videos and the visual knowledge of a pretrained text-to-image model. Our data construction separates natural motion collection from sensor simulation. Carefully screened video segments provide reliable sharp references and varied motion, while temporal integration and calibrated RAW rendering produce paired supervision under controllable acquisition conditions. This process also establishes RawMoment-Bench for evaluation on unseen source videos. To make the pretrained image prior usable for RAW restoration, we learn a sensor representation compatible with its RGB latent space and guide generation with spatial observations and physical acquisition parameters. Trained entirely on synthetic pairs, RawMoment generalizes to external real captures across cameras without camera-specific fine-tuning. Across RawMoment-Bench, RealBlur, and Magic8-Pro, it achieves superior perceptual quality, with an average relative MUSIQ improvement of 33.2% over the strongest competing method on each dataset. Code and dataset: https://github.com/script-Yang/rawmoment.",
+    "topics": [],
+    "source_url": "https://arxiv.org/abs/2611.35700"
+  },
+  {
+    "id": 1244981,
+    "title": "MaLiang: Painting Playable Game Worlds from Numbers",
+    "abstract": "Recent playable video generation systems use a simulator to update the game state and a video model to render it. These systems typically condition the video model on proxy footage, such as low-poly or color-coded frames, that must first be rendered in a game engine. We present MaLiang, which conditions a video diffusion transformer directly on a per-pixel integer map representing the scene, characters, body parts, and attack effects. Our Native Numerical Conditioning method encodes this map with a 9.4-million-parameter class-pooling encoder, eliminating the need to render proxy footage or encode it with a video autoencoder. The map serves as a Numerical Canvas that game rules can edit and the model renders into video. With the backbone and training data held fixed, integer conditioning matches color-coded conditioning in image quality and layout fidelity while providing more precise control over characters and effects, even against a color encoder of equal cost. A distilled causal student streams at 22 frames per second on a single GPU, reflects game-state edits in the next generation step, and renders previously unseen procedurally generated worlds. On held-out recordings, MaLiang achieves a lower Frechet Video Distance (154 vs. 391) than the strongest off-the-shelf renderer evaluated, a 33-billion-parameter model, with no statistically significant difference in semantic accuracy. Project page: https://yeyinglab.github.io/MaLiang/, Code: https://github.com/YeyingLab/MaLiang",
+    "topics": [],
+    "source_url": "https://arxiv.org/abs/2611.35782"
+  },
+  {
+    "id": 1244995,
+    "title": "Effects of Structural Reward Shaping on Biophysical Properties in RL-Trained Plasmid Generators",
+    "abstract": "We compare the efficacy and distributional effects of supervised fine-tuning (SFT) and reinforcement learning (RL) post-training for PlasmidGPT, a foundation model for whole-plasmid generation, using Group Relative Policy Optimization (GRPO) for the RL model. Using a biologically motivated reward function encoding functional annotations, length constraints, and repeat penalties, the RL model achieves a 71.6% quality-control pass rate across 8 prompts on 4,000 sequences, compared to 4.3% for the pretrained baseline and 11.0% for SFT. A five-model reward ablation identifies the cassette arrangement bonus, which rewards correct promoter->CDS->terminator ordering, as the critical reward component. Rejection-sampling baselines indicate that the gain is not recovered by sampling up to K=64 candidates from the base model (54.5%), while matching single-sample RL requires 16times more rejection samples from SFT.\n  Beyond directly optimized features, RL-generated sequences converge toward real plasmid distributions in 3-mer composition and minimum free energy density, neither of which is directly optimized by the reward function. Minimum free energy density independently converges to the real-plasmid regime under both SFT and RL despite these being parallel post-training paths. On 29 curated non-Addgene held-out plasmids, RL improves per-token continuation log-likelihood over the pretrained baseline on all 29 sequences (mean Δ= +0.83 nats), though SFT achieves higher predictive log-likelihood (-7.35 vs. -8.16 nats).",
+    "topics": [],
+    "source_url": "https://arxiv.org/abs/2611.36185"
+  },
+  {
+    "id": 1245000,
+    "title": "StereoHand: Geometry-Aware Hand Motion Reconstruction from Egocentric Stereo Videos",
+    "abstract": "Recovering metric world-space hand motion from egocentric video provides essential geometric demonstrations for embodied learning. Monocular approaches achieve plausible 2D alignment but incur centimeter-scale errors in absolute 3D position, whereas calibrated stereo remains vulnerable to camera tracking drift that corrupts world-space trajectories. To overcome both limitations, we present StereoHand, a unified framework that jointly resolves metric hand localization and stereo camera tracking through a shared geometric foundation model. Specifically, we fuse geometric and stereo foundation features through cross-view alignment and reliability gating to regress MANO parameters in metric camera coordinates. Simultaneously, dense matching descriptors from the same geometric backbone drive a stereo SLAM backend, constraining local rig bundle adjustment and a global keyframe graph with cross-view and temporal correspondences. Across in-domain and out-of-domain benchmarks, StereoHand reduces Abs-MPJPE from 161.05 mm for ACE-Ego-Hand to 16.24 mm on GenHumanEgo and lowers ATE RMSE by 90.3% relative to stereo DROID-SLAM on EgoSuite. Ultimately, by coupling feed-forward geometric priors with explicit stereo constraints, StereoHand delivers accurate, globally consistent hand trajectories for embodied learning.",
+    "topics": [],
+    "source_url": "https://arxiv.org/abs/2611.36203"
+  },
+  {
+    "id": 1245006,
+    "title": "EnRealWorld: 4D World Creation as Agentic Engineering",
+    "abstract": "Interactive 4D worlds provide controllable environments for Physical AI, but visual realism and successful demonstration replay do not ensure reliable behavior under sustained interaction or external intervention. Creating executable worlds from heterogeneous inputs requires clarifying requirements, coordinating geometry and dynamics, and obtaining diagnostic feedback. We introduce EnRealWorld, which formalizes 4D world creation as agentic engineering. It is a sequential decision process that couples specification refinement, world construction, proactive investigation, and cross-task experience accumulation. The Manager maintains a testable, implementation-independent specification, and the Engineer builds and revises candidate worlds. The Researcher independently selects observations and interventions to uncover hidden failures. Cross-verification and deliberation guide revision and delivery, while construction tools, probe cases, and decision rules support subsequent tasks. We evaluate EnRealWorld on benchmark and open-ended world creation tasks and examine how experience transfers across tasks. Across models and tasks, EnRealWorld improves task completion, input fidelity, and physical responses to interventions, while accumulated experience transfers across tasks and agents, indicating its potential for scalable 4D world creation. The project page is available at https://zihanguo1024.github.io/EnRealWorld/.",
+    "topics": [],
+    "source_url": "https://arxiv.org/abs/2611.36327"
+  },
+  {
+    "id": 1245009,
+    "title": "ArtReveal: Articulated Object Generation with Progressive Updates to Newly Revealed Structure",
+    "abstract": "Generating articulated 3D assets is essential for embodied agents, real-to-sim modeling, and AR/VR content creation. Humans guess how the parts of a closed object move and what is inside, and revise the guess as interaction reveals more. An agent needs the same, a model that generates an initial articulated asset from limited visual evidence and updates its geometry, appearance, and joints as new evidence arrives. Existing generators produce an asset once, and neither 3D inpainting nor multi-state reconstruction refines it progressively. We present ArtReveal, to our knowledge the first feed-forward model for articulated object generation with progressive updates. From a single rest-state image and part masks, it generates an initial asset with part-wise flow matching. Given a later image with parts opened, it estimates how far each part was opened, starts generation from the asset's visible exterior to preserve it, and samples image features at the projections of the posed parts so that the revealed interior matches the observation. Since no benchmark evaluates this setting, we further build RevealTrain and RevealBench with an agentic modeling pipeline. ArtReveal outperforms eight baselines on single-image generation and, on RevealBench, reaches an F-score of 86.7 on the revealed geometry against 79.8 for the strongest baseline while correcting earlier joint predictions. We also show updates on real objects captured with a phone. Our project page is available at: https://learnsyslab.github.io/artreveal/",
+    "topics": [],
+    "source_url": "https://arxiv.org/abs/2611.36394"
+  },
+  {
+    "id": 1245017,
+    "title": "MeshAxiom: An Agent-Native 3D Foundation Stack for Programmable Worlds",
+    "abstract": "Agents that build 3D worlds need assets they can inspect, edit and reuse through code, yet dense generators such as TRELLIS.2 and Pixal3D produce hundreds of thousands to millions of triangles from one image. We present MeshAxiom, an agent-native 3D foundation stack for building programmable worlds from explicit low-polygon meshes. Its geometry backend, MeshAxiom-Base, generates vertices and triangles from a single image and a target face count. We train it on 600,000 real-world Unreal Engine (UE) assets, each with fewer than 20,000 faces. On a development set of 500 objects, MeshAxiom-Base at 2K, 4K and 8K requested faces obtains lower Chamfer, Hausdorff and edge distances and higher ULIP similarity than TRELLIS, TRELLIS.2 and Pixal3D after their official simplification to 8K faces. Requests of 2K, 4K and 8K faces yield 1,978, 4,188 and 8,837 faces on average. At a budget of 4K faces, generation takes a median of 6.7 s on one NVIDIA H200 GPU. In our export, rigging and assembly tests, the agent used 2% to 32% fewer language model tokens and took 7% to 76% less time with low-polygon inputs than with dense inputs. The agent checks geometry, makes bounded repairs to mesh files and calls external tools to refine materials. It records accepted assets for reuse in assembly and scene programs. In a pilot of skill-level recursive self-improvement (RSI) with fixed model weights, a workflow learned from episode traces used fewer tokens and took less time per successful asset than the original workflow under the same quality checks. We use the stack to build 123 assets, 19 assemblies and 12 animated scenes. The asset library, inference code and model weights are publicly available.",
+    "topics": [],
+    "source_url": "https://arxiv.org/abs/2611.36484"
+  },
+  {
+    "id": 1245020,
+    "title": "KVAE-3.0: Extending Tokenizers Capabilities with Latent Alignment",
+    "abstract": "State-of-the-art results in multimodal generation are achieved by Latent Diffusion Models (LDM), which rely on continuous representations of source media. Such representations should carry features of original data distribution, be compact enough for later computations and overall denoising predisposition (e.g. in flow matching approach). This report presents KVAE-3.0, set of tokenizers for audio/image/video domains with latent spaces possessing such properties, what is shown in series of experiments. Specifically, KVAE-Audio-Stereo is a 48 kHz VAE for general stereo audio at a 50 Hz latent rate, exceeding 70\\% win-rate on generations quality comparison against leading opensource VAEs: Stable Audio 3 and LTX-2.5. An image model KVAE-2D-3.0 matches latent size of FLUX.2-VAE, obtains higher PSNR and SSIM on reconstruction, but also provide faster FID-convergence and even outperform the latter in side-by-side evaluation. KVAE-3D-3.0 compress frames spatially by factor of 32 and temporally by 4 and outperforms MiniMax-H3 over human preference tests on generations by visual and semantic quailty. Inference code and link to model weights are publically available at https://github.com/kandinskylab/kvae",
+    "topics": [],
+    "source_url": "https://arxiv.org/abs/2611.36545"
+  },
+  {
+    "id": 1245031,
+    "title": "ReelCodeBench: Can Frontier LLMs Edit What They Rebuild?",
+    "abstract": "Large language models increasingly create visual content by writing code, and motion-graphics videos are a natural target: many are already produced as programs in HTML, SVG, Canvas, or Three.js. Code makes a video editable, yet no benchmark tests whether a model can recreate a video from pixels alone and then edit its own program on request. We introduce ReelCodeBench, a benchmark for code-based video reconstruction and editing. Given only a reference video, a model writes a program that reproduces it, and then edits that program following a natural-language instruction. ReelCodeBench contains 420 videos, ranging from few-second motion clips to three-minute explainer animations across six content types and six visual forms, each paired with an editing task, for 844 edit requirements organized into a Where/When/How taxonomy of spatial, temporal, and appearance edits. Since edited videos have no ground truth, we score each task with a rubric answered by a vision-language model from rendered frames: completion questions for each change inside its time window, keep items for content that must stay unchanged, and an overall quality rating. This separates missed edits, wrong edits, and collateral damage. Evaluating sixteen code-generating models and two diffusion video generation models, we find that reconstruction errors carry into editing, that motion and timing are the main bottleneck in both stages, and that even the best editor keeps only about 60% of what it should.",
+    "topics": [],
+    "source_url": "https://arxiv.org/abs/2611.36565"
+  },
+  {
+    "id": 1245059,
+    "title": "FantasyEvo: Self-Evolving Harnesses for Physically Faithful Video Generation",
+    "abstract": "Video diffusion models (VDMs) generate visually convincing footage but routinely violate physical laws. Pairing them with reasoning agents that rewrite the prompt seems a natural fix, but existing physics-aware agents gain little: across three VDMs and two benchmarks, the best of them exceeds a hand-written rewriting template by at most 4.6 points and falls below it in three of six settings. We argue that what is missing is not more test-time reasoning but better communication with the VDM: the same agent produces markedly different videos depending on how it writes the prompt, and what works for one VDM need not work for another. Therefore, we propose FantasyEvo, which learns a model-specific communication policy through iterative self-improvement: a judge agent scores generated videos against physical criteria, an evolution agent revises the policy based on which criteria failed and how the prompt conveyed them, and only revisions that improve held-out performance are kept. At test time, the frozen policy adds a single prompt-writing step per task, with one VDM call and no feedback loop. On Physics-IQ and StEvo across three VDMs, FantasyEvo outperforms raw prompting by 8.5 and 24.7 points on average, surpassing prior agent-based methods by 3.4 and 13.3 points.",
+    "topics": [],
+    "source_url": "https://arxiv.org/abs/2611.37090"
+  },
+  {
+    "id": 1245061,
+    "title": "MemoRenderer: Code-Driven Generative World Rendering with Geometry-Aligned Memory",
+    "abstract": "Code-driven world models use coding agents and engines to control world evolution, while video models synthesize appearance. However, persistent world state alone does not ensure consistent appearance beyond a streaming renderer's recent context. We present MemoRenderer, a generative world renderer with geometry-aligned visual memory. Engine-provided normal and instance maps constrain scene structure, while world coordinate maps (WCMs) and instance-level canonical coordinate maps (CCMs) establish surface correspondences across viewpoints and object motion. Code-driven retrieval uses these correspondences to select historical patches as memory context, achieving better appearance consistency than learnable memory baselines under the same conditioning. To avoid searching an ever-growing history, a persistent, instance-based memory bank deduplicates historical observations and stores key-value entries from completed chunks. Subsequent chunks search only this bank, reducing retrieval overhead during inference. We introduce CodeMemBench to evaluate visual memory in static scenes and dynamic code-driven worlds. Experiments show improved contextual appearance consistency over recent generative renderers.",
+    "topics": [],
+    "source_url": "https://arxiv.org/abs/2611.37359"
+  },
+  {
+    "id": 1245070,
+    "title": "FlowSurf4D: Dynamic Surface Reconstruction with Dense Correspondences from Multi-View Video",
+    "abstract": "Reconstructing a deforming surface from multi-view video that is both accurate in every frame and in dense correspondence over time remains an open problem. Existing methods trade one for the other: reconstructing every frame independently gives the most accurate surfaces but no correspondences, template-based methods come with correspondences by design but miss fine details and motions that the template does not capture, dynamic Gaussian methods track primitives that do not lie on a surface, and canonical-deformation methods relate the frames only through deformations into a canonical space that are fit to each frame separately and need not agree. We present FlowSurf4D, which represents a deforming surface by a canonical signed distance field, deformation fields, and bidirectional 3D flow fields between adjacent frames that make the correspondences between frames explicit. The flow fields are supervised by optical flow, regularize the normals of adjacent frames, and are optimized jointly with the surfaces in a sliding window. Chaining the flow fields yields dense correspondences between all frames, more accurate than those obtained through the canonical space of the same model, which enables texture editing and relighting of the reconstructed 4D surfaces. On ActorsHQ and DeformingThings4D, FlowSurf4D reconstructs the most accurate surfaces among dynamic methods on every scene, with the lowest temporal consistency error on DeformingThings4D, and is competitive with per-frame static methods. On DeformingThings4D, its correspondences have a 43% lower mean geodesic error than those provided by the next best dynamic method, whose surfaces are less accurate on every scene, and on real captures they agree best with 2D point tracks in held-out cameras.",
+    "topics": [],
+    "source_url": "https://arxiv.org/abs/2611.37461"
+  },
+  {
+    "id": 1245084,
+    "title": "Intrinsic Layers: Unifying Amodal Layering and Intrinsic Decomposition for Object Editing and Cross-Scene Reinsertion",
+    "abstract": "Extracting editable object assets from a single image requires completing occluded regions, disentangling intrinsic properties, and removing object-induced background effects. Existing layering methods retain environment-dependent appearance, while inverse rendering typically estimates visible-surface attributes without completing occluded object regions. To address these limitations, we introduce IntrinsicPairs, a Blender-rendered dataset pairing object-present and object-absent scenes with amodal intrinsic annotations. We propose IntrinsicLayers, a shared diffusion Transformer with material query conditioning that jointly recovers foreground, background, and complete intrinsic layers, including attributes of occluded object regions. The companion IntrinsicInsert model synthesizes edited assets in target backgrounds and is frozen to provide insertion-response supervision during extraction training. It handles transparent and emissive object interactions without explicit target-scene geometry or lighting, which conventional rendering of 2.5D assets typically requires. Experiments demonstrate physically plausible amodal foreground completion, object removal, and intrinsic decomposition for material editing and cross-scene reinsertion.\n  Project page: https://cr-1201.github.io/IntrinsicLayers/",
+    "topics": [],
+    "source_url": "https://arxiv.org/abs/2611.37846"
+  },
+  {
+    "id": 1245090,
+    "title": "AnyStitch: Generative Large Parallax Image Stitching",
+    "abstract": "Wide field-of-view panorama stitching is important for computational photography and immersive visual applications, but often faces some challenges like severe geometric disparities. The typical \"warp-and-blend\" stitching technique only works with limited parallax and fails on large-parallax scenes, due to its inherent restriction to 2D geometric transformations that cannot resolve underlying 3D structures. To break this limitation, we present AnyStitch, a generative framework that can merge multiple reference images with large parallax into a seamless panorama. Unlike previous methods, we formulate the stitching problem as a reference-based image generation process, which naturally avoids stitching artifacts. Specifically, we propose a Hierarchical Projected Rotary Positional Encoding (HPRoPE) based on a 3D feed-forward model to establish accurate geometric relationships between the inputs and the panoramic canvas while preserving fidelity. Given that the resolution of the generated image varies with the number of inputs, we design a spatial autoregressive generation strategy to generate visually coherent panoramas at flexible resolutions. Finally, to enable the supervised fine-tuning of the proposed model, we construct a paired dataset utilizing 3D Gaussian Splatting (3DGS) scenes. Experiments demonstrate that AnyStitch can seamlessly stitch a variable number of inputs (like 22 views in teaser) with large camera motion, support flexible control of target view and projection type, and handle simple dynamic scenes. Project page: https://cecret3350.github.io/AnyStitch/.",
+    "topics": [],
+    "source_url": "https://arxiv.org/abs/2611.37898"
+  },
+  {
+    "id": 1245108,
+    "title": "Mining and Simulating Engineer Workflows for Agentic CAD Modeling",
+    "abstract": "Large Language Models (LLMs) are increasingly employed to automate CAD modeling, yet most Agentic CAD systems either generate intermediate modeling code like CadQuery or emit low-level API calls one by one. The former struggles to generate complex CAD models in a single pass, whereas the latter creates excessively long-horizon tasks in which errors accumulate. To overcome these limitations, we present Workflow-CAD, a closed-loop agentic CAD modeling system whose action space consists of engineer-level workflows extracted from massive feature trees and assembly relations. We also introduce Workflow-CAD-Bench, a holistic Agentic CAD Modeling benchmark spanning text-to-part generation, CAD reconstruction from three-view drawings, and generation of complex, physically plausible and kinematically valid assemblies. Experiments show that Workflow-CAD outperforms existing agentic CAD modeling systems by a large margin. Especially on motion-aware assembly, Workflow-CAD improves pass@1 over CADDesigner by 22 percentage points. Beyond comparing Agentic CAD Modeling systems, Workflow-CAD-Bench also evaluates the underlying LLMs' ability to use tools and perform autonomous spatial modeling. Code and benchmark data are released at https://github.com/workflowcad/Workflow-CAD",
+    "topics": [],
+    "source_url": "https://arxiv.org/abs/2611.38444"
+  },
+  {
+    "id": 1245120,
+    "title": "Reconsolidatable Streaming 3D Reconstruction",
+    "abstract": "In this work, we enhance LingBot-Map with a reconsolidation mechanism, yielding LingBot-Map 2.0. Underlying this design is the observation that popular streaming reconstruction systems process each frame in a single pass, which often causes errors to accumulate over time. Instead, we adopt a hierarchical strategy in which the lower layers inherit the streaming capability of LingBot-Map, while the upper layers can switch between a streaming mode and a reconsolidation mode. The two modes share identical weights and differ only in the use of causal versus bidirectional attention. As a result, reconsolidation can be triggered at any time step, upon which the upper layers jointly re-process all selected keyframes and update the KV cache with the refined results, ensuring that subsequent streaming steps always benefit from the most up-to-date context. This capability, termed Geometric Context Reconsolidation (GCR), makes drift correction a native part of the model design, obviating the need for offline refinement. Alongside GCR, we also strengthen the base model of LingBot-Map 2.0, which outperforms existing streaming reconstruction counterparts across nine settings on seven datasets. Notably, our proposed feed-forward reconsolidation alone, without iterative optimization or an external back-end, suffices to lift LingBot-Map 2.0 above loop-closure-equipped streaming methods and offline models on most benchmarks.",
+    "topics": [],
+    "source_url": "https://arxiv.org/abs/2611.36099"
+  },
+  {
+    "id": 125576,
+    "title": "Auto-FP: An Experimental Study of Automated Feature Preprocessing for Tabular Data",
+    "abstract": "Classical machine learning models, such as linear models and tree-basedmodels, are widely used in industry. These models are sensitive to datadistribution, thus feature preprocessing, which transforms features from onedistribution to another, is a crucial step to ensure good model quality.Manually constructing a feature preprocessing pipeline is challenging becausedata scientists need to make difficult decisions about which preprocessors toselect and in which order to compose them. In this paper, we study how toautomate feature preprocessing (Auto-FP) for tabular data. Due to the largesearch space, a brute-force solution is prohibitively expensive. To addressthis challenge, we interestingly observe that Auto-FP can be modelled aseither a hyperparameter optimization (HPO) or a neural architecture search(NAS) problem. This observation enables us to extend a variety of HPO and NASalgorithms to solve the Auto-FP problem. We conduct a comprehensive evaluationand analysis of 15 algorithms on 45 public ML datasets. Overall, evolution-based algorithms show the leading average ranking. Surprisingly, the randomsearch turns out to be a strong baseline. Many surrogate-model-based andbandit-based search algorithms, which achieve good performance for HPO andNAS, do not outperform random search for Auto-FP. We analyze the reasons forour findings and conduct a bottleneck analysis to identify the opportunitiesto improve these algorithms. Furthermore, we explore how to extend Auto-FP tosupport parameter search and compare two ways to achieve this goal. In theend, we evaluate Auto-FP in an AutoML context and discuss the limitations ofpopular AutoML tools. To the best of our knowledge, this is the first study onautomated feature preprocessing. We hope our work can inspire researchers todevelop new algorithms tailored for Auto-FP.\nDanrui Qi",
+    "topics": [
+      2,
+      3
+    ],
+    "source_url": "https://arxiv.org/abs/2310.02540v1"
+  },
+  {
+    "id": 126420,
+    "title": "AutoFS: Automated Feature Selection via Diversity-aware Interactive Reinforcement Learning",
+    "abstract": "In this paper, we study the problem of balancing effectiveness and efficiencyin automated feature selection. Feature selection is a fundamentalintelligence for machine learning and predictive analysis. After exploringmany feature selection methods, we observe a computational dilemma: 1)traditional feature selection methods (e.g., mRMR) are mostly efficient, butdifficult to identify the best subset; 2) the emerging reinforced featureselection methods automatically navigate feature space to explore the bestsubset, but are usually inefficient. Are automation and efficiency alwaysapart from each other? Can we bridge the gap between effectiveness andefficiency under automation? Motivated by such a computational dilemma, thisstudy is to develop a novel feature space navigation method. To that end, wepropose an Interactive Reinforced Feature Selection (IRFS) framework thatguides agents by not just self-exploration experience, but also diverseexternal skilled trainers to accelerate learning for feature exploration.Specifically, we formulate the feature selection problem into an interactivereinforcement learning framework. In this framework, we first model twotrainers skilled at different searching strategies: (1) KBest based trainer;(2) Decision Tree based trainer. We then develop two strategies: (1) toidentify assertive and hesitant agents to diversify agent training, and (2) toenable the two trainers to take the teaching role in different stages to fusethe experiences of the trainers and diversify teaching process. Such a hybridteaching strategy can help agents to learn broader knowledge, and, thereafter,be more effective. Finally, we present extensive experiments on real-worlddatasets to demonstrate the improved performances of our method: moreefficient than existing reinforced selection and more effective than classicselection.\nHao liu\nWei Fan",
+    "topics": [
+      2
+    ],
+    "source_url": "https://arxiv.org/abs/2008.12001v3"
+  },
+  {
+    "id": 126556,
+    "title": "AutoLearn - Automated Feature Generation and Selection",
+    "abstract": "In recent years, the importance of feature engineering has been confirmed bythe exceptional performance of deep learning techniques, that automate thistask for some applications. For others, feature engineering requiressubstantial manual effort in designing and selecting features and is oftentedious and non-scalable. We present AutoLearn, a regression-based featurelearning algorithm. Being data-driven, it requires no domain knowledge and ishence generic. Such a representation is learnt by mining pairwise featureassociations, identifying the linear or non-linear relationship between eachpair, applying regression and selecting those relationships that are stableand improve the prediction performance. Our experimental evaluation on 18 UCIrvine and 7 Gene expression datasets, across different domains, providesevidence that the features learnt through our model can improve the overallprediction accuracy by 13.28%, compared to original feature space and 5.87%over other top performing models, across 8 different classifiers without usingany domain knowledge.\nAmbika Kaul\nSaket Maheshwary\nVikram Pudi",
+    "topics": [
+      2
+    ],
+    "source_url": "https://ieeexplore.ieee.org/abstract/document/8215494"
+  },
+  {
+    "id": 180057,
+    "title": "Cognito: Automated Feature Engineering for Supervised Learning",
+    "abstract": "Feature engineering involves constructing novel features from given data withthe goal of improving predictive learning performance. Feature engineering ispredominantly a human-intensive and time consuming step that is central to thedata science workflow. In this paper, we present a novel system calledCognito, that performs automatic feature engineering on a given dataset forsupervised learning. The system explores various feature construction choicesin a hierarchical and non-exhaustive manner, while progressively maximizingthe accuracy of the model through a greedy exploration strategy. Additionally,the system allows users to specify domain or data specific choices toprioritize the exploration. Cognito is capable of handling large datasetsthrough sampling and built-in parallelism, and integrates well with a state-of-the-art model selection strategy. We present the design and operation ofCognito, along with experimental results on eight real datasets to demonstrateits efficacy.\nDeepak Turaga\nSrinivasan Parthasrathy",
+    "topics": [
+      2
+    ],
+    "source_url": "https://ieeexplore.ieee.org/abstract/document/7836821/"
+  },
+  {
+    "id": 43472,
+    "title": "A General Recipe for Automated Machine Learning in Practice",
+    "abstract": "Automated Machine Learning (AutoML) is an area of research that focuses ondeveloping methods to generate machine learning models automatically. The ideaof being able to build machine learning models with very little humanintervention represents a great opportunity for the practice of appliedmachine learning. However, there is very little information on how to designan AutoML system in practice. Most of the research focuses on the problemsfacing optimization algorithms and leaves out the details of how that would bedone in practice. In this paper, we propose a frame of reference for buildinggeneral AutoML systems. Through a narrative review of the main approaches inthe area, our main idea is to distill the fundamental concepts in order tosupport them in a single design. Finally, we discuss some open problemsrelated to the application of AutoML for future research.",
+    "topics": [
+      0
+    ],
+    "source_url": "https://arxiv.org/abs/2308.15647v1"
+  },
+  {
+    "id": 131694,
+    "title": "AutonoML: Towards an Integrated Framework for Autonomous Machine Learning",
+    "abstract": "Over the last decade, the long-running endeavour to automate high-levelprocesses in machine learning (ML) has risen to mainstream prominence,stimulated by advances in optimisation techniques and their impact onselecting ML models/algorithms. Central to this drive is the appeal ofengineering a computational system that both discovers and deploys high-performance solutions to arbitrary ML problems with minimal human interaction.Beyond this, an even loftier goal is the pursuit of autonomy, which describesthe capability of the system to independently adjust an ML solution over alifetime of changing contexts. However, these ambitions are unlikely to beachieved in a robust manner without the broader synthesis of variousmechanisms and theoretical frameworks, which, at the present time, remainscattered across numerous research threads. Accordingly, this review seeks tomotivate a more expansive perspective on what constitutes anautomated/autonomous ML system, alongside consideration of how best toconsolidate those elements. In doing so, we survey developments in thefollowing research areas: hyperparameter optimisation, multi-component models,neural architecture search, automated feature engineering, meta-learning,multi-level ensembling, dynamic adaptation, multi-objective evaluation,resource constraints, flexible user involvement, and the principles ofgeneralisation. We also develop a conceptual framework throughout the review,augmented by each topic, to illustrate one possible way of fusing high-levelmechanisms into an autonomous ML system. Ultimately, we conclude that thenotion of architectural integration deserves more discussion, without whichthe field of automated ML risks stifling both its technical advantages andgeneral uptake.\nBogdan Gabrys\nKatarzyna Musial",
+    "topics": [
+      0
+    ],
+    "source_url": "https://arxiv.org/abs/2012.12600v2"
+  }
+]

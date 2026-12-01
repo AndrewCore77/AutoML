@@ -61,55 +61,62 @@ class AutonomousTest(unittest.TestCase):
             self.assertEqual(result["claim_vector_coverage_percent"], 50.0)
             self.assertEqual(result["claim_vector_models"], {"embeddinggemma": 1})
 
-    def test_relevance_uses_configured_local_model(self):
-        record = {"title": PAPER["title"], "abstract": PAPER["summary"]}
-        def post(url, payload, **kwargs):
-            self.assertEqual(payload["model"], "qwen3.5:4b")
-            self.assertEqual(url, "http://localhost:11434/api/chat")
-            self.assertIs(payload["think"], False)
-            self.assertEqual(payload["options"]["num_ctx"], 2048)
-            self.assertEqual(payload["options"]["num_predict"], 180)
-            return {"message": {"content": '{"topics":["tabular machine learning"],"utility":4,"applicable":true}'}}
-        decision = worker.relevant(record, "qwen3.5:4b", "http://localhost:11434", post)
-        self.assertIs(decision["applicable"], True)
-        self.assertEqual(decision["priority"], 140)
-        with self.assertRaises(worker.InvalidClassification):
-            worker.relevant(record, "qwen3.5:4b", "http://localhost:11434",
-                            lambda *a, **k: {"message": {"content": '{"topics":[],"utility":0}'}})
-        def secondary(url, payload, **kwargs):
-            return {"message": {"content": '{"topics":["deep learning"],"utility":5,"applicable":true}'}}
-        self.assertGreater(decision["priority"], worker.relevant(
-            record, "qwen3.5:4b", "http://localhost:11434", secondary)["priority"])
-
-    def test_domain_specific_deep_learning_and_decision_ensembles_are_rejected(self):
-        examples = [
-            "RawMoment: Recovering the Sharp Moment via Generative RAW-to-RGB Deblurring",
-            "IrisMix: Compositional Makeup Transfer and Editing with Layered Diffusion",
-            "MaLiang: Painting Playable Game Worlds from Numbers",
-            "ArtReveal: Articulated Object Generation with Progressive Updates",
-            "DecisionReplay: A Corpus and Offline Simulator for Ensembling Decision Models",
-        ]
-        def overly_broad(url, payload, **kwargs):
-            self.assertIn("domain-specific", payload["messages"][0]["content"])
-            return {"message": {"content": json.dumps({"topics": [worker.TOPICS[4], worker.TOPICS[6]],
-                                                         "utility": 5, "applicable": True})}}
-        for title in examples:
-            with self.subTest(title=title):
-                result = worker.relevant({"title": title, "abstract": "A domain-specific neural model."},
-                                         "qwen3.5:4b", "http://localhost:11434", overly_broad)
-                self.assertFalse(result["relevant"])
-        useful = worker.relevant({"title": "General optimizer for predictive deep learning",
-                                  "abstract": "Improves training across tabular and forecasting tasks."},
-                                 "qwen3.5:4b", "http://localhost:11434", overly_broad)
-        self.assertTrue(useful["relevant"])
-
-    def test_low_utility_or_no_direct_applicability_is_rejected(self):
-        record = {"title": "General optimizer", "abstract": "Training deep models."}
-        for utility, applicable in ((2, True), (5, False)):
+    def test_semantic_vectors_are_batched_cached_and_separate_from_search_vectors(self):
+        from experience import semantic_filter as sf
+        with TemporaryDirectory() as tmp:
+            db = worker.open_state(Path(tmp) / "state.sqlite", "http://mac:8765", "embeddinggemma")
+            calls = []
             def post(url, payload, **kwargs):
-                return {"message": {"content": json.dumps({"topics": [worker.TOPICS[7]],
-                                                             "utility": utility, "applicable": applicable})}}
-            self.assertFalse(worker.relevant(record, "qwen3.5:4b", "http://localhost:11434", post)["relevant"])
+                self.assertEqual(url, "http://localhost:11434/api/embed")
+                self.assertEqual(payload["model"], "embeddinggemma")
+                calls.append(len(payload["input"]))
+                return {"embeddings": [[1.0, 0.0] for _ in payload["input"]]}
+            texts = [sf.input_text("Title " + str(i), "Abstract") for i in range(5)]
+            self.assertEqual(len(worker.classification_vectors(db, texts, "embeddinggemma",
+                                                              "http://localhost:11434", post, 2)), 5)
+            self.assertEqual(calls, [2, 2, 1])
+            worker.classification_vectors(db, texts, "embeddinggemma", "http://localhost:11434", post, 2)
+            self.assertEqual(calls, [2, 2, 1])
+            self.assertEqual(db.execute("SELECT count(*) FROM vectors").fetchone()[0], 0)
+            db.close()
+
+    def test_cosine_filter_and_topic_priority(self):
+        from experience import semantic_filter as sf
+        profiles = [[1.0, 0.0] for _ in sf.profile_texts()]
+        scores = sf.scores([1.0, 0.0], profiles)
+        self.assertTrue(all(value == 1 for value in scores.values()))
+        thresholds = {topic: 0.8 for topic in sf.TOPICS}
+        accepted = sf.decide(scores, thresholds)
+        self.assertTrue(accepted["relevant"])
+        self.assertGreaterEqual(accepted["priority"], 1000)
+        self.assertFalse(sf.decide(sf.scores([0.0, 1.0], profiles), thresholds)["relevant"])
+        self.assertEqual(len(sf.TOPICS), 8)
+        self.assertTrue(all(5 <= len(sf.PROFILES[topic]) <= 10 for topic in sf.TOPICS))
+
+    def test_classifier_thresholds_are_calibrated_and_model_specific(self):
+        from experience import semantic_filter as sf
+        data = json.loads(sf.DEFAULT_THRESHOLDS.read_text())
+        self.assertEqual(data["calibration"]["overall"]["papers"], 70)
+        self.assertEqual(data["calibration"]["overall"]["accepted_irrelevant"], 0)
+        self.assertEqual(set(sf.thresholds(model="embeddinggemma")), set(sf.TOPICS))
+        with self.assertRaises(ValueError):
+            sf.thresholds(model="another-model")
+
+    def test_classifier_version_rechecks_negative_cache_without_losing_analysis(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "state.sqlite"
+            db = worker.open_state(path, "http://mac:8765", "", "old-policy")
+            with db:
+                db.execute("INSERT INTO queue(id,hf,seen,relevant,analysis,due) VALUES(?,?,?,?,?,?)",
+                           (PAPER["id"], worker.encoded(PAPER), "2026-01-02", 0,
+                            '{"claims":[{"text":"saved"}]}', 253402300799.0))
+            db.close()
+            db = worker.open_state(path, "http://mac:8765", "", "new-policy")
+            row = db.execute("SELECT relevant,analysis,due FROM queue").fetchone()
+            self.assertIsNone(row["relevant"])
+            self.assertIn("saved", row["analysis"])
+            self.assertEqual(row["due"], 0)
+            db.close()
 
     def test_full_text_falls_back_to_arxiv_html(self):
         def get(url, **kwargs):
@@ -155,9 +162,8 @@ class AutonomousTest(unittest.TestCase):
                              days=1, date=None, limit=1, embed_model="", llm_model="qwen3.5:4b",
                              max_passages=10, budget_minutes=5)
             with patch.object(worker, "discover", return_value=0), \
-                 patch.object(worker, "relevant", return_value={"relevant": False, "topics": [],
-                                                                "utility": 0, "applicable": False,
-                                                                "priority": 0}), \
+                 patch.object(worker, "classification_vectors", return_value=[[0.0, 1.0]] * 48), \
+                 patch.object(worker.sf, "scores", return_value={topic: 0.0 for topic in worker.TOPICS}), \
                  patch.object(worker, "read_full_text", side_effect=AssertionError("deep read started")):
                 worker.refresh(db, args, "token")
             row = db.execute("SELECT relevant,pending FROM queue").fetchone()
@@ -181,26 +187,18 @@ class AutonomousTest(unittest.TestCase):
             args = Namespace(server="http://mac:8765", ollama="http://localhost:11434",
                              days=1, date=None, limit=1, embed_model="", llm_model="qwen3.5:4b",
                              max_passages=10, budget_minutes=5)
-            def post(url, payload, **kwargs):
-                return {"message": {"content": json.dumps({"topics": [worker.TOPICS[6]],
-                                                             "utility": 5, "applicable": True})}}
-            with patch.object(worker, "discover", return_value=0), \
+            with patch.object(worker, "classification_vectors", return_value=[[0.0, 1.0]] * 48), \
+                 patch.object(worker.sf, "scores", return_value={topic: 0.0 for topic in worker.TOPICS}), \
+                 patch.object(worker, "discover", return_value=0), \
                  patch.object(worker, "read_full_text", side_effect=AssertionError("deep read repeated")), \
                  patch.object(worker, "catalog_details", side_effect=AssertionError("catalog repeated")):
-                worker.refresh(db, args, "token", post=post)
+                worker.refresh(db, args, "token")
             row = db.execute("SELECT relevant,deep_done,delivered FROM queue").fetchone()
             self.assertEqual((row["relevant"], row["deep_done"], row["delivered"]),
                              (0, 1, "confirmed-packet"))
-            # A stale accepted row from any later trigger is stopped before catalog work too.
-            with db:
-                db.execute("UPDATE queue SET relevant=1,due=0")
-            with patch.object(worker, "discover", return_value=0), \
-                 patch.object(worker, "catalog_details", side_effect=AssertionError("catalog repeated")):
-                worker.refresh(db, args, "token")
-            self.assertEqual(db.execute("SELECT relevant FROM queue").fetchone()[0], 0)
             db.close()
 
-    def test_invalid_classifier_response_is_retried_and_counted(self):
+    def test_failed_embed_keeps_article_unclassified(self):
         with TemporaryDirectory() as tmp:
             db = worker.open_state(Path(tmp) / "state.sqlite", "http://mac:8765", "")
             with db:
@@ -209,16 +207,11 @@ class AutonomousTest(unittest.TestCase):
             args = Namespace(server="http://mac:8765", ollama="http://localhost:11434",
                              days=1, date=None, limit=1, embed_model="", llm_model="qwen3.5:4b",
                              max_passages=10, budget_minutes=5)
-            output = io.StringIO()
-            def truncated(url, payload, **kwargs):
-                return {"message": {"content": '{"topics":['}, "done_reason": "length"}
-            with patch.object(worker, "discover", return_value=0), redirect_stdout(output):
-                worker.refresh(db, args, "token", post=truncated)
-            row = db.execute("SELECT relevant,due FROM queue").fetchone()
-            self.assertIsNone(row["relevant"])
-            self.assertGreater(row["due"], 0)
-            self.assertIn("invalid_responses=1/1", output.getvalue())
-            self.assertIn("invalid_responses_percent=100.0", output.getvalue())
+            with patch.object(worker, "discover", return_value=0), \
+                 patch.object(worker, "classification_vectors", side_effect=OSError("Ollama offline")):
+                errors, _ = worker.refresh(db, args, "token")
+            self.assertEqual(errors, 1)
+            self.assertIsNone(db.execute("SELECT relevant FROM queue").fetchone()[0])
             db.close()
 
     def test_irrelevant_image_paper_never_enters_deep_read(self):
@@ -233,10 +226,11 @@ class AutonomousTest(unittest.TestCase):
                              days=1, date=None, limit=1, embed_model="embeddinggemma",
                              llm_model="qwen3.5:4b", max_passages=10, budget_minutes=5)
             def post(url, payload, **kwargs):
-                self.assertTrue(url.endswith("/api/chat"))
-                return {"message": {"content": json.dumps({"topics": [worker.TOPICS[6]],
-                                                             "utility": 5, "applicable": True})}}
-            with patch.object(worker, "discover", return_value=0), \
+                self.assertTrue(url.endswith("/api/embed"))
+                vector = [0.0, 1.0] if any("RawMoment" in text for text in payload["input"]) else [1.0, 0.0]
+                return {"embeddings": [vector for _ in payload["input"]]}
+            with patch.object(worker.sf, "thresholds", return_value={topic: 0.8 for topic in worker.TOPICS}), \
+                 patch.object(worker, "discover", return_value=0), \
                  patch.object(worker, "read_full_text", side_effect=AssertionError("full text downloaded")), \
                  patch.object(worker, "extract", side_effect=AssertionError("Qwen deep read started")):
                 cycle_log = io.StringIO()
@@ -283,9 +277,7 @@ class AutonomousTest(unittest.TestCase):
                      "passage": QUOTE, "source": "https://arxiv.org/abs/2601.01234",
                      "section": "Method"}
             with patch.object(worker, "discover", return_value=0), \
-                 patch.object(worker, "relevant", return_value={"relevant": True, "topics": [worker.TOPICS[3]],
-                                                                    "utility": 4, "applicable": True,
-                                                                    "priority": 60}), \
+                 patch.object(worker.sf, "thresholds", return_value={topic: 0.8 for topic in worker.TOPICS}), \
                  patch.object(worker, "catalog_details", return_value=True), \
                  patch.object(worker, "read_full_text", return_value=(QUOTE, claim["source"])), \
                  patch.object(worker, "extract", return_value=[claim]):
@@ -294,7 +286,7 @@ class AutonomousTest(unittest.TestCase):
                     errors, _ = worker.refresh(db, args, "token", post=post)
                 self.assertEqual(errors, 0)
                 self.assertIn("accepted=1 rejected=0", cycle_log.getvalue())
-                self.assertIn("applicable=True", cycle_log.getvalue())
+                self.assertIn("score_min_median_max=", cycle_log.getvalue())
                 self.assertIn("classification_s=", cycle_log.getvalue())
                 self.assertIn("deep_analysis_s=", cycle_log.getvalue())
                 self.assertEqual(db.execute("SELECT deep_done FROM queue").fetchone()[0], 1)
