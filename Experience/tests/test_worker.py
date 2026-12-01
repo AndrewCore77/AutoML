@@ -86,8 +86,8 @@ class SourcesTest(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             db = worker.open_state(Path(tmp) / "state.sqlite", "test", None)
             with db:
-                db.execute("INSERT INTO queue(id,hf,seen,pending) VALUES(?,?,?,?)",
-                           (PAPER["id"], "{}", "", worker.encoded(src.paper_record(PAPER))))
+                db.execute("INSERT INTO queue(id,hf,seen,relevant,pending) VALUES(?,?,?,?,?)",
+                           (PAPER["id"], "{}", "", 1, worker.encoded(src.paper_record(PAPER))))
             def fail(*args, **kw):
                 raise OSError("network unavailable")
             self.assertEqual(worker.deliver(db, "test", "token", fail), (0, False))
@@ -107,8 +107,8 @@ class SourcesTest(unittest.TestCase):
             path = Path(tmp) / "state.sqlite"
             db = worker.open_state(path, "http://mac", None)
             with db:
-                db.execute("INSERT INTO queue(id,hf,seen,pending) VALUES(?,?,?,?)",
-                           (PAPER["id"], "{}", "2026-01-02", worker.encoded(src.paper_record(PAPER))))
+                db.execute("INSERT INTO queue(id,hf,seen,relevant,pending) VALUES(?,?,?,?,?)",
+                           (PAPER["id"], "{}", "2026-01-02", 1, worker.encoded(src.paper_record(PAPER))))
             online = {"value": False}
             def post(url, payload, **kw):
                 if not online["value"]:

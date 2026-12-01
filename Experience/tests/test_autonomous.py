@@ -23,6 +23,18 @@ QUOTE = "The ensemble combines three predictors with learned weights."
 
 
 class AutonomousTest(unittest.TestCase):
+    def test_sync_deep_read_default_is_ten_passages(self):
+        with TemporaryDirectory() as tmp:
+            observed = []
+            def cycle(db, args, token, **kwargs):
+                observed.append(args.max_passages)
+                return 0, 0
+            with patch.dict("os.environ", {"EXPERIENCE_TOKEN": "test-token"}), \
+                 patch.object(worker, "refresh", side_effect=cycle), \
+                 patch.object(worker, "delivery_loop", return_value=None):
+                self.assertEqual(worker.main(["sync", "--state", str(Path(tmp) / "state.sqlite")]), 0)
+            self.assertEqual(observed, [10])
+
     def test_stats_separates_document_and_claim_vectors(self):
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "graph.sqlite"
@@ -56,13 +68,43 @@ class AutonomousTest(unittest.TestCase):
             self.assertEqual(url, "http://localhost:11434/api/chat")
             self.assertIs(payload["think"], False)
             self.assertEqual(payload["options"]["num_ctx"], 2048)
-            return {"message": {"content": '{"topics":["tabular machine learning"],"utility":4}'}}
+            return {"message": {"content": '{"topics":["tabular machine learning"],"utility":4,"applicable":true}'}}
         decision = worker.relevant(record, "qwen3.5:4b", "http://localhost:11434", post)
         self.assertEqual(decision["priority"], 140)
         def secondary(url, payload, **kwargs):
-            return {"message": {"content": '{"topics":["deep learning"],"utility":5}'}}
+            return {"message": {"content": '{"topics":["deep learning"],"utility":5,"applicable":true}'}}
         self.assertGreater(decision["priority"], worker.relevant(
             record, "qwen3.5:4b", "http://localhost:11434", secondary)["priority"])
+
+    def test_domain_specific_deep_learning_and_decision_ensembles_are_rejected(self):
+        examples = [
+            "RawMoment: Recovering the Sharp Moment via Generative RAW-to-RGB Deblurring",
+            "IrisMix: Compositional Makeup Transfer and Editing with Layered Diffusion",
+            "MaLiang: Painting Playable Game Worlds from Numbers",
+            "ArtReveal: Articulated Object Generation with Progressive Updates",
+            "DecisionReplay: A Corpus and Offline Simulator for Ensembling Decision Models",
+        ]
+        def overly_broad(url, payload, **kwargs):
+            self.assertIn("domain-specific", payload["messages"][0]["content"])
+            return {"message": {"content": json.dumps({"topics": [worker.TOPICS[4], worker.TOPICS[6]],
+                                                         "utility": 5, "applicable": True})}}
+        for title in examples:
+            with self.subTest(title=title):
+                result = worker.relevant({"title": title, "abstract": "A domain-specific neural model."},
+                                         "qwen3.5:4b", "http://localhost:11434", overly_broad)
+                self.assertFalse(result["relevant"])
+        useful = worker.relevant({"title": "General optimizer for predictive deep learning",
+                                  "abstract": "Improves training across tabular and forecasting tasks."},
+                                 "qwen3.5:4b", "http://localhost:11434", overly_broad)
+        self.assertTrue(useful["relevant"])
+
+    def test_low_utility_or_no_direct_applicability_is_rejected(self):
+        record = {"title": "General optimizer", "abstract": "Training deep models."}
+        for utility, applicable in ((2, True), (5, False)):
+            def post(url, payload, **kwargs):
+                return {"message": {"content": json.dumps({"topics": [worker.TOPICS[7]],
+                                                             "utility": utility, "applicable": applicable})}}
+            self.assertFalse(worker.relevant(record, "qwen3.5:4b", "http://localhost:11434", post)["relevant"])
 
     def test_full_text_falls_back_to_arxiv_html(self):
         def get(url, **kwargs):
@@ -85,6 +127,60 @@ class AutonomousTest(unittest.TestCase):
             db.close()
             db = worker.open_state(path, "http://mac:8765", "embeddinggemma")
             self.assertEqual(db.execute("SELECT id FROM queue").fetchone()[0], PAPER["id"])
+            db.close()
+
+    def test_old_undelivered_decisions_are_rechecked_before_delivery(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "state.sqlite"
+            db = worker.open_state(path, "http://mac:8765", "")
+            packet = worker.encoded({"arxiv_id": PAPER["id"]})
+            with db:
+                db.execute("INSERT INTO queue(id,hf,seen,relevant,pending,due) VALUES(?,?,?,?,?,?)",
+                           (PAPER["id"], worker.encoded(PAPER), "2026-01-02", 1, packet, 9999999999))
+                db.execute("DELETE FROM settings WHERE k='relevance_policy'")
+            db.close()
+            db = worker.open_state(path, "http://mac:8765", "")
+            row = db.execute("SELECT relevant,pending,due FROM queue").fetchone()
+            self.assertIsNone(row["relevant"])
+            self.assertEqual(row["pending"], packet)
+            self.assertEqual(row["due"], 0)
+            self.assertEqual(worker.deliver(db, "http://mac:8765", "token",
+                                            lambda *a, **k: self.fail("unreviewed packet sent")), (0, None))
+            args = Namespace(server="http://mac:8765", ollama="http://localhost:11434",
+                             days=1, date=None, limit=1, embed_model="", llm_model="qwen3.5:4b",
+                             max_passages=10, budget_minutes=5)
+            with patch.object(worker, "discover", return_value=0), \
+                 patch.object(worker, "relevant", return_value={"relevant": False, "topics": [],
+                                                                "utility": 0, "priority": 0}), \
+                 patch.object(worker, "read_full_text", side_effect=AssertionError("deep read started")):
+                worker.refresh(db, args, "token")
+            row = db.execute("SELECT relevant,pending FROM queue").fetchone()
+            self.assertEqual(row["relevant"], 0)
+            self.assertIsNone(row["pending"])
+            db.close()
+
+    def test_irrelevant_image_paper_never_enters_deep_read(self):
+        with TemporaryDirectory() as tmp:
+            db = worker.open_state(Path(tmp) / "state.sqlite", "http://mac:8765", "")
+            image_paper = {**PAPER, "title": "RawMoment: Generative RAW-to-RGB Deblurring",
+                           "summary": "A deep image restoration model."}
+            with db:
+                db.execute("INSERT INTO queue(id,hf,seen) VALUES(?,?,?)",
+                           (PAPER["id"], worker.encoded(image_paper), "2026-01-02"))
+            args = Namespace(server="http://mac:8765", ollama="http://localhost:11434",
+                             days=1, date=None, limit=1, embed_model="embeddinggemma",
+                             llm_model="qwen3.5:4b", max_passages=10, budget_minutes=5)
+            def post(url, payload, **kwargs):
+                self.assertTrue(url.endswith("/api/chat"))
+                return {"message": {"content": json.dumps({"topics": [worker.TOPICS[6]],
+                                                             "utility": 5, "applicable": True})}}
+            with patch.object(worker, "discover", return_value=0), \
+                 patch.object(worker, "read_full_text", side_effect=AssertionError("full text downloaded")), \
+                 patch.object(worker, "extract", side_effect=AssertionError("Qwen deep read started")):
+                worker.refresh(db, args, "token", post=post)
+            row = db.execute("SELECT relevant,pending FROM queue").fetchone()
+            self.assertEqual(row["relevant"], 0)
+            self.assertIsNone(row["pending"])
             db.close()
 
     def test_claim_vector_is_searchable_with_source_and_freshness_is_bounded(self):
