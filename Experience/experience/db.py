@@ -178,6 +178,16 @@ def save_vector(conn, doc_id, embedding):
                     SET dim=excluded.dim,data=excluded.data""", (doc_id,model,dim,data))
 
 
+def save_claim_vector(conn, claim_id, embedding):
+    model, dim, data = clean_vector(embedding)
+    first = conn.execute("SELECT dim FROM claim_vectors WHERE model=? LIMIT 1", (model,)).fetchone()
+    if first and first[0] != dim:
+        raise ValueError("Embedding dimension changed. Give the new model a separate name.")
+    conn.execute("""INSERT INTO claim_vectors VALUES(?,?,?,?) ON CONFLICT(claim_id)
+                    DO UPDATE SET model=excluded.model,dim=excluded.dim,data=excluded.data""",
+                 (claim_id,model,dim,data))
+
+
 def add_evaluation(conn, doc_id, uri, paper_key, record):
     source = iri(field(record,"source",8192), citation=True)
     clean = {k: field(record,k,2000,required=k in ("metric","value")) for k in ("dataset","task","metric","value")}
@@ -280,10 +290,7 @@ def ingest(conn, paper):
             if claim.get("embedding") is not None:
                 claim_id = conn.execute("""SELECT id FROM claims WHERE doc_id=? AND kind=? AND text=?
                     AND quote=? AND source=? AND section=?""", (doc_id,kind,text,quote,link,section)).fetchone()[0]
-                model, dim, data = clean_vector(claim["embedding"])
-                conn.execute("""INSERT INTO claim_vectors VALUES(?,?,?,?) ON CONFLICT(claim_id)
-                    DO UPDATE SET model=excluded.model,dim=excluded.dim,data=excluded.data""",
-                             (claim_id,model,dim,data))
+                save_claim_vector(conn,claim_id,claim["embedding"])
         for record in collection(paper,"evaluations",1500):
             add_evaluation(conn,doc_id,uri,key,record)
         if paper.get("embedding") is not None:

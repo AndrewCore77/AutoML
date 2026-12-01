@@ -78,22 +78,41 @@ class Handler(BaseHTTPRequestHandler):
                 model = db.field(params,"model",200)
                 if after < 0 or not 1 <= limit <= 32:
                     raise ValueError("Invalid pagination")
-                rows = conn.execute("""SELECT id,title,body FROM docs d WHERE id>? AND
-                    kind IN ('paper','method','task','dataset') AND NOT EXISTS
-                    (SELECT 1 FROM vectors v WHERE v.doc_id=d.id AND v.model=?) ORDER BY id LIMIT ?""",
-                                    (after,model,limit))
                 jobs = []
-                for row in rows:
-                    text = document_text(row["title"],row["body"])
-                    jobs.append({"id":row["id"],"text":text,"sha256":fingerprint(text)})
+                kind = params.get("kind", "documents")
+                if kind == "documents":
+                    rows = conn.execute("""SELECT id,title,body FROM docs d WHERE id>? AND
+                        kind IN ('paper','method','task','dataset') AND NOT EXISTS
+                        (SELECT 1 FROM vectors v WHERE v.doc_id=d.id AND v.model=?) ORDER BY id LIMIT ?""",
+                                        (after,model,limit))
+                    for row in rows:
+                        text = document_text(row["title"],row["body"])
+                        jobs.append({"id":row["id"],"text":text,"sha256":fingerprint(text)})
+                elif kind == "claims":
+                    rows = conn.execute("""SELECT c.id,c.text FROM claims c LEFT JOIN claim_vectors v
+                        ON v.claim_id=c.id WHERE c.id>? AND (v.claim_id IS NULL OR v.model<>?)
+                        ORDER BY c.id LIMIT ?""", (after,model,limit))
+                    jobs = [{"id":row["id"],"text":row["text"],"sha256":fingerprint(row["text"])}
+                            for row in rows]
+                else:
+                    raise ValueError("Unknown embedding job kind")
                 result = {"jobs":jobs}
             else:
                 with conn:
                     conn.execute("BEGIN IMMEDIATE")
-                    row = conn.execute("SELECT title,body FROM docs WHERE id=?", (data.get("id"),)).fetchone()
-                    if not row or fingerprint(document_text(*row)) != data.get("sha256"):
-                        return self.reply(409,{"error":"Document changed; fetch it again"})
-                    db.save_vector(conn,data["id"],data.get("embedding"))
+                    kind = data.get("kind", "document")
+                    if kind == "claim":
+                        row = conn.execute("SELECT text FROM claims WHERE id=?", (data.get("id"),)).fetchone()
+                        if not row or fingerprint(row["text"]) != data.get("sha256"):
+                            return self.reply(409,{"error":"Claim changed; fetch it again"})
+                        db.save_claim_vector(conn,data["id"],data.get("embedding"))
+                    elif kind == "document":
+                        row = conn.execute("SELECT title,body FROM docs WHERE id=?", (data.get("id"),)).fetchone()
+                        if not row or fingerprint(document_text(*row)) != data.get("sha256"):
+                            return self.reply(409,{"error":"Document changed; fetch it again"})
+                        db.save_vector(conn,data["id"],data.get("embedding"))
+                    else:
+                        raise ValueError("Unknown embedding kind")
                 result = {"stored":True}
         self.reply(200,result)
 

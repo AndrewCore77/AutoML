@@ -2,6 +2,8 @@
 
 from datetime import date
 from argparse import Namespace
+from contextlib import redirect_stdout
+import io
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -10,6 +12,7 @@ from urllib.error import HTTPError
 from unittest.mock import patch
 
 from experience import worker, deep_read
+from experience.__main__ import main as experience_main
 from experience.db import connect, ingest
 from experience.search import search
 
@@ -20,6 +23,32 @@ QUOTE = "The ensemble combines three predictors with learned weights."
 
 
 class AutonomousTest(unittest.TestCase):
+    def test_stats_separates_document_and_claim_vectors(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "graph.sqlite"
+            conn = connect(path)
+            claim = {"kind": "method", "text": QUOTE, "quote": QUOTE,
+                     "passage": QUOTE, "source": "https://arxiv.org/abs/2601.01234",
+                     "section": "Method", "embedding": {"model": "embeddinggemma", "vector": [1, 0]}}
+            second = {"kind": "result", "text": "The validation error decreased.",
+                      "quote": "The validation error decreased.",
+                      "passage": "The validation error decreased.", "source": claim["source"],
+                      "section": "Results"}
+            ingest(conn, {"arxiv_id": PAPER["id"], "title": PAPER["title"],
+                          "abstract": PAPER["summary"], "url": claim["source"],
+                          "source": claim["source"], "claims": [claim, second]})
+            conn.close()
+            output = io.StringIO()
+            with patch("sys.argv", ["experience", "--db", str(path), "stats"]), redirect_stdout(output):
+                experience_main()
+            result = json.loads(output.getvalue())
+            self.assertEqual(result["vectors"], 0)
+            self.assertEqual(result["document_vectors"], 0)
+            self.assertEqual(result["claim_vectors"], 1)
+            self.assertEqual(result["claims"], 2)
+            self.assertEqual(result["claim_vector_coverage_percent"], 50.0)
+            self.assertEqual(result["claim_vector_models"], {"embeddinggemma": 1})
+
     def test_relevance_uses_configured_local_model(self):
         record = {"title": PAPER["title"], "abstract": PAPER["summary"]}
         def post(url, payload, **kwargs):
@@ -101,6 +130,9 @@ class AutonomousTest(unittest.TestCase):
                 self.assertEqual(errors, 0)
                 self.assertEqual(db.execute("SELECT deep_done FROM queue").fetchone()[0], 1)
                 self.assertEqual(len(uploads), 0)
+                queued = json.loads(db.execute("SELECT pending FROM queue").fetchone()[0])
+                self.assertEqual(queued["claims"][0]["embedding"],
+                                 {"model": "embeddinggemma", "vector": [1.0, 0.0]})
                 self.assertEqual(worker.deliver(db, args.server, "token", post), (1, True))
                 self.assertEqual(uploads[0]["claims"][0]["embedding"]["model"], "embeddinggemma")
                 worker.refresh(db, args, "token", post=post)

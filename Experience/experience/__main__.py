@@ -64,6 +64,12 @@ def main():
         else:
             result = {t:conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
                       for t in ("triples","docs","claims","evaluations","vectors")}
+            result["document_vectors"] = result["vectors"]
+            result["claim_vectors"] = conn.execute("SELECT COUNT(*) FROM claim_vectors").fetchone()[0]
+            result["claim_vector_coverage_percent"] = round(
+                100 * result["claim_vectors"] / result["claims"], 2) if result["claims"] else 0.0
+            result["claim_vector_models"] = dict(conn.execute(
+                "SELECT model,count(*) FROM claim_vectors GROUP BY model"))
             result["document_kinds"] = dict(conn.execute("SELECT kind,count(*) FROM docs GROUP BY kind"))
             if conn.execute("SELECT 1 FROM sqlite_master WHERE name='lpwc_import'").fetchone():
                 result["imports"] = [dict(row) for row in conn.execute("SELECT * FROM lpwc_import")]

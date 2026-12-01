@@ -376,8 +376,10 @@ def refresh(db, args, token, get=request, post=request, delivery_status=None, wa
 
 def embed_history(args, token, io=request):
     after, handled, saved = 0, 0, 0
+    claims = getattr(args, "command", "embed-history") == "embed-claims"
     while handled < args.limit:
-        query = urlencode({"model": args.model, "after": after, "limit": min(4, args.limit - handled)})
+        query = urlencode({"model": args.model, "after": after, "limit": min(4, args.limit - handled),
+                           "kind": "claims" if claims else "documents"})
         jobs = io(args.server + "/v1/embedding-jobs?" + query, token=token)["jobs"]
         if not jobs:
             break
@@ -385,6 +387,7 @@ def embed_history(args, token, io=request):
         for job, vector in zip(jobs, vectors):
             try:
                 response = io(args.server + "/v1/embeddings", {"id": job["id"], "sha256": job["sha256"],
+                              "kind": "claim" if claims else "document",
                               "embedding": {"model": args.model, "vector": vector}}, token=token)
                 if response.get("stored") is not True:
                     raise ValueError("Graph server did not acknowledge the embedding")
@@ -394,7 +397,8 @@ def embed_history(args, token, io=request):
                     raise
             handled += 1
         after = jobs[-1]["id"]
-    print(f"Historical embeddings stored {saved}; stale {handled-saved}; limit {args.limit}")
+    print(f"{'Claim' if claims else 'Historical document'} embeddings stored {saved}; "
+          f"stale {handled-saved}; limit {args.limit}")
     return 0
 
 
@@ -460,6 +464,9 @@ def main(argv=None):
     history = sub.add_parser("embed-history", parents=[common], help="Embed a bounded batch from the host graph")
     history.add_argument("--model", required=True)
     history.add_argument("--limit", type=int, default=64, help="Maximum historical documents to embed")
+    claim_history = sub.add_parser("embed-claims", parents=[common], help="Embed stored claims without Qwen analysis")
+    claim_history.add_argument("--model", default=os.getenv("EXPERIENCE_EMBED_MODEL", "embeddinggemma"))
+    claim_history.add_argument("--limit", type=int, default=256, help="Maximum missing claim vectors to store")
     deep = sub.add_parser("deepen", parents=[common], help="Read selected sections from a paper with local Ollama")
     deep.add_argument("arxiv_id")
     deep.add_argument("--llm-model", required=True)
@@ -479,7 +486,7 @@ def main(argv=None):
         if not 512 <= args.num_ctx <= 32768 or not 64 <= args.num_predict <= 4096:
             parser.error("Expected --num-ctx 512..32768 and --num-predict 64..4096")
         return deepen(args, token)
-    if args.command == "embed-history":
+    if args.command in ("embed-history", "embed-claims"):
         if args.limit < 1:
             parser.error("--limit must be positive")
         return embed_history(args, token)

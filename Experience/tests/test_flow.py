@@ -4,12 +4,13 @@ import hashlib
 import io
 import tempfile
 import unittest
+from argparse import Namespace
 from http.client import HTTPResponse
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
 
-from experience import kapso
+from experience import kapso, worker
 from experience.db import connect, ingest
 from experience.history import import_history
 from experience.paper_sources import daily_records, paper_record, request
@@ -74,6 +75,47 @@ def historic_fixture():
 
 
 class KnowledgeFlow(unittest.TestCase):
+    def test_existing_claims_gain_vectors_without_deep_analysis(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "graph.sqlite"
+            conn = connect(path)
+            paper = paper_record({"id": "2611.12345", "title": "Tabular ensemble method",
+                                  "summary": "The method combines predictions."})
+            text = "The ensemble combines three predictors with learned weights."
+            paper["claims"] = [{"kind": "method", "text": text, "quote": text,
+                                "source": paper["url"], "section": "Method", "passage": text}]
+            ingest(conn, paper)
+            self.assertEqual(conn.execute("SELECT count(*) FROM claim_vectors").fetchone()[0], 0)
+            conn.close()
+            server = make_server(path, host="127.0.0.1", port=0, token="test-token")
+            self.addCleanup(server.server_close)
+            transport = InProcessHTTP(server)
+            base = "http://localhost:8765"
+            calls = []
+            def io_call(url, payload=None, **kwargs):
+                if url.endswith("/api/embed"):
+                    calls.append(payload["input"])
+                    return {"embeddings": [[1.0, 0.0] for _ in payload["input"]]}
+                with patch("experience.paper_sources.build_opener", return_value=transport):
+                    return request(url, payload, **kwargs)
+            args = Namespace(command="embed-claims", server=base, ollama="http://localhost:11434",
+                             model="embeddinggemma", limit=10)
+            self.assertEqual(worker.embed_history(args, "test-token", io_call), 0)
+            self.assertEqual(calls, [[text]])
+            conn = connect(path)
+            try:
+                self.assertEqual(conn.execute("SELECT count(*) FROM claim_vectors").fetchone()[0], 1)
+                self.assertEqual(conn.execute("SELECT count(*) FROM vectors").fetchone()[0], 0)
+                result = search(conn, "unrelated words", embedding={"model": "embeddinggemma",
+                                                             "vector": [1.0, 0.0]})
+                self.assertEqual(result[0]["channels"]["claim_semantic"], 1)
+            finally:
+                conn.close()
+            # A second pass sees no missing claims and cannot invoke Ollama again.
+            calls.clear()
+            self.assertEqual(worker.embed_history(args, "test-token", io_call), 0)
+            self.assertEqual(calls, [])
+
     def test_import_after_worker_preserves_shared_task_paths_in_both_directions(self):
         task = LPWC + "task/semantic-segmentation"
         old = paper_record({"id": "1705.08790v2", "title": "The Lovász-Softmax loss"})
