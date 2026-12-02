@@ -36,7 +36,6 @@ def output(message, *, error=False):
     try:
         print(message, file=stream, flush=True)
     except UnicodeEncodeError:
-        # A caller may redirect a configured UTF-8 stream to a legacy Windows pipe.
         print(str(message).encode("ascii", "backslashreplace").decode("ascii"),
               file=stream, flush=True)
 
@@ -74,11 +73,7 @@ def open_state(path, server, embed_model, classifier_version=None):
         db.execute("ALTER TABLE queue ADD COLUMN deep_done INTEGER NOT NULL DEFAULT 0")
     for name, definition in (("topics", "TEXT"), ("priority", "INTEGER NOT NULL DEFAULT 0"),
                              ("analysis", "TEXT"), ("text_failures", "INTEGER NOT NULL DEFAULT 0"),
-                             ("scores", "TEXT"), ("classifier_version", "TEXT"),
-                             ("screening_vector", "TEXT"),
-                             ("screening_sent", "INTEGER NOT NULL DEFAULT 0"),
-                             ("screening_pending", "TEXT"),
-                             ("screening_retry_at", "REAL NOT NULL DEFAULT 0")):
+                             ("scores", "TEXT"), ("classifier_version", "TEXT")):
         if name not in columns:
             db.execute(f"ALTER TABLE queue ADD COLUMN {name} {definition}")
     old = db.execute("SELECT v FROM settings WHERE k='target'").fetchone()
@@ -91,7 +86,7 @@ def open_state(path, server, embed_model, classifier_version=None):
         classifier_version = classifier_version or sf.version("embeddinggemma", sf.thresholds())
         if not policy or policy[0] != classifier_version:
             # Recheck old positive and negative decisions; retain pending packages and deep analysis.
-            db.execute("UPDATE queue SET relevant=NULL,due=0,screening_sent=0 WHERE relevant IS NOT NULL")
+            db.execute("UPDATE queue SET relevant=NULL,due=0 WHERE relevant IS NOT NULL")
             db.execute("INSERT OR REPLACE INTO settings VALUES('relevance_policy',?)", (classifier_version,))
         previous = db.execute("SELECT v FROM settings WHERE k='model'").fetchone()
         if previous and previous[0] != (embed_model or ""):
@@ -120,17 +115,14 @@ def discover(db, today, days, requested, get=request):
                 try:
                     kept = {k: paper[k] for k in ("id", "title", "summary", "publishedAt", "authors", "githubRepo",
                                                    "projectPage") if k in paper}
-                    # Author avatars, upvotes and unrelated feed metadata should not trigger re-indexing.
                     kept["authors"] = [{"name": a["name"]} for a in kept.get("authors") or []
                                        if isinstance(a, dict) and a.get("name")]
                     paper_record(kept)
                     db.execute("""INSERT INTO queue(id,hf,seen) VALUES(?,?,?)
                         ON CONFLICT(id) DO UPDATE SET due=CASE WHEN queue.hf<>excluded.hf OR ? THEN 0 ELSE due END,
                         relevant=CASE WHEN queue.hf<>excluded.hf OR ? THEN NULL ELSE queue.relevant END,
-                        screening_sent=CASE WHEN queue.hf<>excluded.hf OR ? THEN 0 ELSE queue.screening_sent END,
                         hf=excluded.hf, seen=MAX(queue.seen,excluded.seen)""",
-                               (base_id(kept["id"]), encoded(kept), stamp, bool(requested), bool(requested),
-                                bool(requested)))
+                               (base_id(kept["id"]), encoded(kept), stamp, bool(requested), bool(requested)))
                     valid += 1
                 except (ValueError, TypeError, KeyError, AttributeError, UnicodeError) as exc:
                     identifier = paper.get("id", "?") if isinstance(paper, dict) else "?"
@@ -177,53 +169,6 @@ def classification_vectors(db, texts, model, ollama, post=request, batch_size=16
     return [found[key] for key in keys]
 
 
-def stage_screenings(db, args, post=request):
-    """Queue shallow decisions for Mac, including old decisions, without deep reading."""
-    rows = db.execute("""SELECT * FROM queue WHERE relevant IS NOT NULL AND scores IS NOT NULL
-        AND screening_sent=0 ORDER BY seen DESC,id LIMIT ?""", (args.limit * 4,)).fetchall()
-    prepared, missing = [], []
-    for row in rows:
-        try:
-            record = paper_record(json.loads(row["hf"]))
-            vector = json.loads(row["screening_vector"]) if row["screening_vector"] else None
-            prepared.append((row, record, vector))
-            if vector is None:
-                missing.append((len(prepared) - 1, sf.input_text(record["title"], record["abstract"])))
-        except (ValueError, KeyError, TypeError, AttributeError) as exc:
-            log(f"Screening packet pending {row['id']}: {exc}")
-    if missing:
-        model = getattr(args, "classifier_model", "embeddinggemma")
-        vectors = classification_vectors(db, [text for _, text in missing], model,
-                                         args.ollama, post, getattr(args, "classifier_batch", 16))
-        for (index, _), vector in zip(missing, vectors):
-            row, record, _ = prepared[index]
-            prepared[index] = (row, record, vector)
-            with db:
-                db.execute("UPDATE queue SET screening_vector=? WHERE id=? AND screening_vector IS NULL",
-                           (encoded(vector), row["id"]))
-    staged = 0
-    for row, record, vector in prepared:
-        try:
-            packet = {key: record[key] for key in ("arxiv_id", "title", "abstract", "published", "url", "source")}
-            packet["metadata"] = {key: value for key, value in json.loads(row["hf"]).items()
-                                  if key not in ("title", "summary")}
-            packet["screening_only"] = True
-            packet["screening"] = {
-                "relevant": bool(row["relevant"]), "topics": json.loads(row["topics"] or "[]"),
-                "scores": json.loads(row["scores"]),
-                "classifier_version": row["classifier_version"],
-                "embedding": {"model": getattr(args, "classifier_model", "embeddinggemma"), "vector": vector},
-            }
-            payload = encoded(packet)
-            with db:
-                changed = db.execute("UPDATE queue SET screening_pending=?,screening_retry_at=0 WHERE id=? AND "
-                                     "COALESCE(screening_pending,'')<>?", (payload, row["id"], payload)).rowcount
-            staged += changed
-        except (ValueError, KeyError, TypeError, AttributeError) as exc:
-            log(f"Screening packet pending {row['id']}: {exc}")
-    return staged
-
-
 def embedding(record, model, ollama, db, post=request):
     text = document_text(record["title"], record["abstract"])
     key = digest(encoded([model, text]))
@@ -252,42 +197,29 @@ def batches(record):
 def deliver(db, server, token, post=request, limit=4, timeout=5):
     """Drain a small bounded batch; a failed connection never escapes into indexing."""
     total, connected = 0, None
-    now = time.time()
-    rows = db.execute("""SELECT id,pending,screening_pending,relevant,retry_at,screening_retry_at FROM queue
-        WHERE relevant IS NOT NULL AND ((screening_pending IS NOT NULL AND screening_retry_at<=?) OR
-        (pending IS NOT NULL AND relevant=1 AND retry_at<=?))
-        ORDER BY seen DESC,id LIMIT ?""", (now, now, limit)).fetchall()
+    rows = db.execute("SELECT id,pending FROM queue WHERE pending IS NOT NULL AND relevant=1 AND retry_at<=? "
+                      "ORDER BY seen DESC,id LIMIT ?", (time.time(), limit)).fetchall()
     for row in rows:
-        for column in ("screening_pending", "pending"):
-            retry_column = "screening_retry_at" if column == "screening_pending" else "retry_at"
-            if (not row[column] or row[retry_column] > now or
-                    (column == "pending" and row["relevant"] != 1)):
-                continue
-            try:
-                packet = json.loads(row[column])
-                endpoint = "/v1/screenings" if column == "screening_pending" else "/v1/ingest"
-                for batch in batches(packet):
-                    response = post(server + endpoint, batch, token=token, timeout=timeout, retries=1)
-                    if not isinstance(response, dict) or response.get("arxiv_id") != row["id"]:
-                        raise ValueError("Graph server did not acknowledge the expected arXiv ID")
-            except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
-                connected = isinstance(exc, HTTPError) and exc.code in (400, 404, 413, 422)
-                delay = 3600 if connected else 15
-                with db:
-                    db.execute(f"UPDATE queue SET {retry_column}=? WHERE id=? AND {column}=?",
-                               (time.time() + delay, row["id"], row[column]))
-                log(f"Mac unavailable or rejected {row['id']}: {exc}; pending package retained")
-                continue
+        try:
+            for batch in batches(json.loads(row["pending"])):
+                response = post(server + "/v1/ingest", batch, token=token, timeout=timeout, retries=1)
+                if not isinstance(response, dict) or response.get("arxiv_id") != row["id"]:
+                    raise ValueError("Graph server did not acknowledge the expected arXiv ID")
+        except (OSError, ValueError, KeyError) as exc:
+            connected = isinstance(exc, HTTPError) and exc.code in (400, 413, 422)
+            delay = 3600 if connected else 15
             with db:
-                if column == "screening_pending":
-                    db.execute("UPDATE queue SET screening_pending=NULL,screening_sent=1,screening_retry_at=0 "
-                               "WHERE id=? AND screening_pending=?", (row["id"], row[column]))
-                else:
-                    db.execute("UPDATE queue SET delivered=?,pending=NULL,retry_at=0,due=0,"
-                               "deep_done=CASE WHEN ? THEN 1 ELSE deep_done END WHERE id=? AND pending=?",
-                               (digest(row[column]), bool(packet.get("claims")), row["id"], row[column]))
-            total += 1
-            connected = True
+                db.execute("UPDATE queue SET retry_at=? WHERE id=? AND pending=?",
+                           (time.time() + delay, row["id"], row["pending"]))
+            log(f"Mac unavailable or rejected {row['id']}: {exc}; pending package retained")
+            break
+        with db:
+            db.execute("UPDATE queue SET delivered=?,pending=NULL,retry_at=0,due=0,"
+                       "deep_done=CASE WHEN ? THEN 1 ELSE deep_done END WHERE id=? AND pending=?",
+                       (digest(row["pending"]), bool(json.loads(row["pending"]).get("claims")),
+                        row["id"], row["pending"]))
+        total += 1
+        connected = True
     return total, connected
 
 
@@ -299,8 +231,7 @@ def delivery_loop(state_path, server, token, stop, wakeup, status, post=request)
         while not stop.is_set():
             try:
                 sent, connected = deliver(db, server, token, post)
-                pending = db.execute("SELECT COALESCE(SUM((pending IS NOT NULL) + "
-                                     "(screening_pending IS NOT NULL)),0) FROM queue").fetchone()[0]
+                pending = db.execute("SELECT count(*) FROM queue WHERE pending IS NOT NULL").fetchone()[0]
             except Exception as exc:
                 sent, connected, pending = 0, False, -1
                 log(f"Delivery loop error: {exc}; pending packages retained")
@@ -362,10 +293,9 @@ def refresh(db, args, token, get=request, post=request, delivery_status=None, wa
                     try:
                         decision = sf.decide(sf.scores(vector, profiles), values)
                         with db:
-                            db.execute("UPDATE queue SET relevant=?,topics=?,priority=?,scores=?,classifier_version=?,"
-                                       "screening_vector=?,screening_sent=0,due=? WHERE id=?",
+                            db.execute("UPDATE queue SET relevant=?,topics=?,priority=?,scores=?,classifier_version=?,due=? WHERE id=?",
                                        (int(decision["relevant"]), encoded(decision["topics"]), decision["priority"],
-                                        encoded(decision["scores"]), version, encoded(vector),
+                                        encoded(decision["scores"]), version,
                                         now if decision["relevant"] else 253402300799.0, row["id"]))
                         accepted += int(decision["relevant"])
                         rejected += int(not decision["relevant"])
@@ -384,15 +314,6 @@ def refresh(db, args, token, get=request, post=request, delivery_status=None, wa
             log(f"Semantic classification paused: {exc}")
             errors += 1
     classification_seconds = time.monotonic() - classification_started
-    staged_screenings = 0
-    if time.monotonic() + 5 < deadline:
-        try:
-            staged_screenings = stage_screenings(db, args, post)
-        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
-            log(f"Screening delivery staging paused: {exc}; decisions retained")
-            errors += 1
-    if staged_screenings and wakeup is not None:
-        wakeup.set()
     rows = db.execute("SELECT * FROM queue WHERE due<=? AND relevant=1 ORDER BY seen DESC,priority DESC,id LIMIT ?",
                       (now, args.limit)).fetchall()
     processed = 0
@@ -417,7 +338,7 @@ def refresh(db, args, token, get=request, post=request, delivery_status=None, wa
                 if analysis is None:
                     markdown, source = read_full_text(row["id"])
                     if source.startswith("https://arxiv.org/html/"):
-                        log(f"Using arXiv full text for {record['title']!r} after PWC was unavailable")
+                        log(f"Using arXiv full text for {record['title']!r}")
                     analysis = {"markdown": markdown, "source": source, "claims": [], "next": 0}
                     with db:
                         db.execute("UPDATE queue SET analysis=?,text_failures=0 WHERE id=?",
@@ -471,7 +392,7 @@ def refresh(db, args, token, get=request, post=request, delivery_status=None, wa
                     record = paper_record({**json.loads(row["hf"]), **detail})
             recent = today - date.fromisoformat(row["seen"]) < timedelta(days=28)
             due = now + (DAY if not catalogued else 7 * DAY) if recent else 253402300799.0
-        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, UnicodeError) as exc:
             log(f"Catalog enrichment pending {record['title']!r}: {exc}")
             # Still send the HF metadata. Never send a partial catalog evaluation page.
             record, due, errors = paper_record(json.loads(row["hf"])), now + 3600, errors + 1
@@ -513,8 +434,7 @@ def refresh(db, args, token, get=request, post=request, delivery_status=None, wa
             errors += 1
             continue
     remaining = db.execute("SELECT count(*) FROM queue WHERE due<=? AND relevant IS NOT 0", (now,)).fetchone()[0]
-    pending = db.execute("SELECT COALESCE(SUM((pending IS NOT NULL) + "
-                         "(screening_pending IS NOT NULL)),0) FROM queue").fetchone()[0]
+    pending = db.execute("SELECT count(*) FROM queue WHERE pending IS NOT NULL").fetchone()[0]
     pending_blocked = db.execute("SELECT count(*) FROM queue WHERE pending IS NOT NULL AND relevant IS NOT 1").fetchone()[0]
     status = delivery_status or {"connection": "separate", "delivered": 0}
     distribution = {topic: [round(min(items), 3), round(sorted(items)[len(items)//2], 3),
@@ -522,8 +442,7 @@ def refresh(db, args, token, get=request, post=request, delivery_status=None, wa
     throughput = (accepted + rejected) / classification_seconds if classification_seconds else 0.0
     log(f"Cycle: discovered={found} accepted={accepted} rejected={rejected} processed={processed} "
         f"classification_s={classification_seconds:.1f} deep_analysis_s={deep_analysis_seconds:.1f} "
-        f"classification_papers_per_s={throughput:.2f} score_min_median_max={encoded(distribution)} "
-        f"screenings_staged={staged_screenings} pending={pending} "
+        f"classification_papers_per_s={throughput:.2f} score_min_median_max={encoded(distribution)} pending={pending} "
         f"pending_blocked={pending_blocked} "
         f"delivered={status['delivered']} connection={status['connection']} due={remaining} errors={errors}")
     return errors, remaining

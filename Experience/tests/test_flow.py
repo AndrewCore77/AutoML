@@ -75,26 +75,6 @@ def historic_fixture():
 
 
 class KnowledgeFlow(unittest.TestCase):
-    def test_screening_endpoint_keeps_rejected_paper_out_of_search_graph(self):
-        with tempfile.TemporaryDirectory() as temp:
-            path = Path(temp) / "graph.sqlite"
-            server = make_server(path, host="127.0.0.1", port=0, token="test-token")
-            self.addCleanup(server.server_close)
-            packet = {"arxiv_id": "2611.12345", "title": "IrisMix μ", "abstract": "Image editing",
-                      "published": "2026-11-01", "url": "https://arxiv.org/abs/2611.12345",
-                      "source": "https://huggingface.co/api/papers/2611.12345",
-                      "screening": {"relevant": False, "topics": [],
-                                    "scores": {"deep learning": 0.4},
-                                    "classifier_version": "semantic-embedding-v1",
-                                    "embedding": {"model": "embeddinggemma", "vector": [1.0, 0.0]}}}
-            with patch("experience.paper_sources.build_opener", return_value=InProcessHTTP(server)):
-                response = request("http://localhost:8765/v1/screenings", packet, token="test-token")
-            self.assertEqual(response["arxiv_id"], packet["arxiv_id"])
-            conn = connect(path)
-            self.assertEqual(conn.execute("SELECT count(*) FROM paper_screenings").fetchone()[0], 1)
-            self.assertEqual(conn.execute("SELECT count(*) FROM docs").fetchone()[0], 0)
-            conn.close()
-
     def test_existing_claims_gain_vectors_without_deep_analysis(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "graph.sqlite"

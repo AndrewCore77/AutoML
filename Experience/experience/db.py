@@ -60,10 +60,6 @@ CREATE TABLE IF NOT EXISTS claim_vectors(claim_id INTEGER PRIMARY KEY REFERENCES
 CREATE INDEX IF NOT EXISTS claim_vector_space ON claim_vectors(model,dim,claim_id);
 CREATE TABLE IF NOT EXISTS paper_dates(doc_id INTEGER PRIMARY KEY REFERENCES docs(id) ON DELETE CASCADE,
  published TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS paper_screenings(arxiv_id TEXT PRIMARY KEY,title TEXT NOT NULL,
- abstract TEXT NOT NULL,published TEXT NOT NULL,source TEXT NOT NULL,metadata TEXT NOT NULL,
- relevant INTEGER NOT NULL,topics TEXT NOT NULL,scores TEXT NOT NULL,
- classifier_version TEXT NOT NULL,model TEXT NOT NULL,dim INTEGER NOT NULL,data BLOB NOT NULL);
 """
 
 
@@ -231,41 +227,6 @@ def add_evaluation(conn, doc_id, uri, paper_key, record):
             triple(conn,named,TITLE,clean[key],source,literal=True)
 
 
-def save_screening(conn, key, title, abstract, published, source, screening, metadata=None):
-    """Store classification evidence without adding rejected papers to graph search."""
-    if not isinstance(screening, dict) or type(screening.get("relevant")) is not bool:
-        raise ValueError("Invalid paper screening decision")
-    topics, scores = screening.get("topics"), screening.get("scores")
-    if (not isinstance(topics, list) or len(topics) > 32 or
-            any(not isinstance(topic, str) or len(topic) > 200 for topic in topics)):
-        raise ValueError("Invalid paper screening topics")
-    if (not isinstance(scores, dict) or not 1 <= len(scores) <= 32 or
-            any(not isinstance(topic, str) or len(topic) > 200 or
-                type(score) not in (int, float) or not math.isfinite(score) or
-                not -1 <= score <= 1 for topic, score in scores.items())):
-        raise ValueError("Invalid paper screening scores")
-    model, dim, data = clean_vector(screening.get("embedding"))
-    version = field(screening, "classifier_version", 200)
-    published = field({"published": published}, "published", 100, required=False)
-    if metadata is None:
-        metadata = {}
-    if not isinstance(metadata, dict):
-        raise ValueError("Invalid paper screening metadata")
-    metadata_json = json.dumps(metadata, ensure_ascii=False, allow_nan=False)
-    if len(metadata_json) > 200000:
-        raise ValueError("Paper screening metadata is too large")
-    conn.execute("""INSERT INTO paper_screenings VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
-        ON CONFLICT(arxiv_id) DO UPDATE SET title=excluded.title,abstract=excluded.abstract,
-        published=excluded.published,source=excluded.source,metadata=excluded.metadata,
-        relevant=excluded.relevant,
-        topics=excluded.topics,scores=excluded.scores,
-        classifier_version=excluded.classifier_version,model=excluded.model,
-        dim=excluded.dim,data=excluded.data""",
-                 (key, title, abstract, published, source, metadata_json, int(screening["relevant"]),
-                  json.dumps(topics, ensure_ascii=False), json.dumps(scores, ensure_ascii=False,
-                  allow_nan=False), version, model, dim, data))
-
-
 def ingest(conn, paper):
     """Atomically apply a paper. Missing optional enrichment never erases existing evidence."""
     if not isinstance(paper, dict):
@@ -275,17 +236,8 @@ def ingest(conn, paper):
     body = field(paper,"abstract",200000,required=False)
     url = iri(field(paper,"url",8192), citation=True)
     source = iri(field(paper,"source",8192), citation=True)
-    if paper.get("screening_only") is True:
-        with conn:
-            conn.execute("BEGIN IMMEDIATE")
-            save_screening(conn, key, title, body, paper.get("published", ""), source,
-                           paper.get("screening"), paper.get("metadata"))
-        return {"arxiv_id": key}
     with conn:
         conn.execute("BEGIN IMMEDIATE")
-        if paper.get("screening") is not None:
-            save_screening(conn, key, title, body, paper.get("published", ""), source,
-                           paper["screening"], paper.get("metadata"))
         uri = entity_uri(conn,key)
         conn.execute("INSERT OR IGNORE INTO aliases VALUES(?,?)", (key,uri))
         conn.execute("""INSERT INTO docs(uri,title,body,kind,url,source) VALUES(?,?,?,'paper',?,?)

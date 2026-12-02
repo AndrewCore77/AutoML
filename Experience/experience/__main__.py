@@ -70,10 +70,6 @@ def main():
                 100 * result["claim_vectors"] / result["claims"], 2) if result["claims"] else 0.0
             result["claim_vector_models"] = dict(conn.execute(
                 "SELECT model,count(*) FROM claim_vectors GROUP BY model"))
-            result["screened_papers"] = conn.execute("SELECT count(*) FROM paper_screenings").fetchone()[0]
-            result["screened_accepted"] = conn.execute(
-                "SELECT count(*) FROM paper_screenings WHERE relevant=1").fetchone()[0]
-            result["screened_rejected"] = result["screened_papers"] - result["screened_accepted"]
             result["document_kinds"] = dict(conn.execute("SELECT kind,count(*) FROM docs GROUP BY kind"))
             if conn.execute("SELECT 1 FROM sqlite_master WHERE name='lpwc_import'").fetchone():
                 result["imports"] = [dict(row) for row in conn.execute("SELECT * FROM lpwc_import")]
