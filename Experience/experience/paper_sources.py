@@ -26,6 +26,9 @@ class NoRedirect(HTTPRedirectHandler):
 
 def request(url, payload=None, *, token=None, plain=False, with_headers=False, timeout=45, retries=4):
     global _last_catalog_request
+    if url.startswith(PWC + "/"):
+        # A stalled catalog must not consume the whole per-paper analysis budget.
+        timeout, retries = min(timeout, 12), min(retries, 2)
     headers = {"User-Agent": "Experience/1.0 (ML research index)", "Accept": "text/plain" if plain else "application/json"}
     if token:
         headers["Authorization"] = "Bearer " + token
@@ -51,7 +54,7 @@ def request(url, payload=None, *, token=None, plain=False, with_headers=False, t
             if exc.code not in (408, 429, 500, 502, 503, 504) or attempt == retries - 1:
                 raise
             retry = exc.headers.get("Retry-After", "0")
-            if retry.isdigit() and int(retry) > 120:
+            if retry.isdigit() and int(retry) > (5 if url.startswith(PWC + "/") else 120):
                 raise  # Persisted work is eligible for a later cycle.
             delay = int(retry) if retry.isdigit() else 0
         except (URLError, TimeoutError, ConnectionError, HTTPException) as exc:
@@ -84,11 +87,14 @@ def daily_records(day, get=request):
         fresh = 0
         for item in items:
             if not isinstance(item, dict) or not isinstance(item.get("paper"), dict):
-                raise ValueError("HF returned a malformed paper entry")
+                continue
             paper = item.get("paper") or {}
             if not paper.get("id"):
                 continue
-            identifier = base_id(paper["id"])
+            try:
+                identifier = base_id(paper["id"])
+            except ValueError:
+                continue
             if identifier not in rows:
                 rows[identifier] = paper
                 fresh += 1
@@ -159,6 +165,7 @@ def paper_record(hf):
 
 def catalog_details(record, get=request):
     """Augment one record with its PWC paper detail and every evaluation page."""
+    started = time.monotonic()
     identifier = base_id(record["arxiv_id"])
     locator = f"{PWC}/papers/{quote(identifier, safe='')}?include_resources=true"
     try:
@@ -181,6 +188,8 @@ def catalog_details(record, get=request):
             record["relations"].append(relation("http://xmlns.com/foaf/0.1/page", url, url, "website", locator))
     page = 1
     while page:
+        if time.monotonic() - started > 45:
+            raise TimeoutError("PWC catalog exceeded its 45 second budget")
         query = urlencode({"paper_id": data["id"], "page_size": 100, "page": page})
         response = get(f"{PWC}/evaluations/?{query}")
         for item in response["results"]:

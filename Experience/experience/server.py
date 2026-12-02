@@ -51,10 +51,10 @@ class Handler(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         path = url.path
         post = self.command == "POST"
-        paths = {"/v1/search","/v1/ingest","/v1/embeddings"} if post else {"/health","/v1/embedding-jobs"}
+        paths = {"/v1/search","/v1/ingest","/v1/screenings","/v1/embeddings"} if post else {"/health","/v1/embedding-jobs"}
         if path not in paths:
             return self.reply(404,{"error":"Unknown endpoint"})
-        private = path in {"/v1/ingest","/v1/embedding-jobs","/v1/embeddings"}
+        private = path in {"/v1/ingest","/v1/screenings","/v1/embedding-jobs","/v1/embeddings"}
         if not self.authorized(private or not self.server.local_only):
             return self.reply(401,{"error":"Bearer token required"})
         if path == "/health":
@@ -70,6 +70,8 @@ class Handler(BaseHTTPRequestHandler):
         with closing(db.connect(self.server.db_path,initialize=False)) as conn:
             if path == "/v1/ingest":
                 result = db.ingest(conn,data)
+            elif path == "/v1/screenings":
+                result = db.ingest(conn,{**data,"screening_only":True})
             elif path == "/v1/search":
                 result = self.find(conn,data)
             elif path == "/v1/embedding-jobs":

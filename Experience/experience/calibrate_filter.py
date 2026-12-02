@@ -71,12 +71,12 @@ def main(argv=None):
     parser.add_argument("--sample", type=Path, default=Path(__file__).with_name("calibration_sample.json"))
     parser.add_argument("--output", type=Path, default=DEFAULT_THRESHOLDS)
     args = parser.parse_args(argv)
-    sample = json.loads(args.sample.read_text())
+    sample = json.loads(args.sample.read_text(encoding="utf-8"))
     texts = profile_texts() + [input_text(item["title"], item["abstract"]) for item in sample]
     vectors = embed(texts, args.model, args.ollama)
     cutoffs, report = calibrate(sample, vectors[len(profile_texts()):], vectors[:len(profile_texts())])
     args.output.write_text(json.dumps({"model": args.model, "thresholds": cutoffs,
-                                       "calibration": report}, indent=2) + "\n")
+                                       "calibration": report}, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2))
 
 

@@ -5,6 +5,7 @@ from argparse import Namespace
 from contextlib import redirect_stdout
 import io
 import json
+import struct
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -49,6 +50,14 @@ class AutonomousTest(unittest.TestCase):
             ingest(conn, {"arxiv_id": PAPER["id"], "title": PAPER["title"],
                           "abstract": PAPER["summary"], "url": claim["source"],
                           "source": claim["source"], "claims": [claim, second]})
+            ingest(conn, {"arxiv_id": "2601.01235", "title": "Rejected image paper",
+                          "abstract": "Image restoration", "url": "https://arxiv.org/abs/2601.01235",
+                          "source": "https://huggingface.co/api/papers/2601.01235",
+                          "screening_only": True,
+                          "screening": {"relevant": False, "topics": [],
+                                        "scores": {"deep learning": 0.4},
+                                        "classifier_version": "semantic-embedding-v1",
+                                        "embedding": {"model": "embeddinggemma", "vector": [1.0, 0.0]}}})
             conn.close()
             output = io.StringIO()
             with patch("sys.argv", ["experience", "--db", str(path), "stats"]), redirect_stdout(output):
@@ -60,6 +69,7 @@ class AutonomousTest(unittest.TestCase):
             self.assertEqual(result["claims"], 2)
             self.assertEqual(result["claim_vector_coverage_percent"], 50.0)
             self.assertEqual(result["claim_vector_models"], {"embeddinggemma": 1})
+            self.assertEqual((result["screened_papers"], result["screened_rejected"]), (1, 1))
 
     def test_semantic_vectors_are_batched_cached_and_separate_from_search_vectors(self):
         from experience import semantic_filter as sf
@@ -93,6 +103,41 @@ class AutonomousTest(unittest.TestCase):
         self.assertEqual(len(sf.TOPICS), 8)
         self.assertTrue(all(5 <= len(sf.PROFILES[topic]) <= 10 for topic in sf.TOPICS))
 
+    def test_rejected_screening_is_stored_on_mac_without_graph_document(self):
+        conn = connect(":memory:")
+        self.addCleanup(conn.close)
+        packet = {"arxiv_id": PAPER["id"], "title": "IrisMix μ", "abstract": "Image editing",
+                  "published": "2026-01-02", "url": "https://arxiv.org/abs/2601.01234",
+                  "source": "https://huggingface.co/api/papers/2601.01234",
+                  "metadata": {"authors": [{"name": "A. Author"}]},
+                  "screening_only": True,
+                  "screening": {"relevant": False, "topics": [],
+                                "scores": {topic: 0.3 for topic in worker.TOPICS},
+                                "classifier_version": "semantic-embedding-v1",
+                                "embedding": {"model": "embeddinggemma", "vector": [1.0, 0.0]}}}
+        self.assertEqual(ingest(conn, packet)["arxiv_id"], PAPER["id"])
+        self.assertEqual(ingest(conn, packet)["arxiv_id"], PAPER["id"])
+        self.assertEqual(conn.execute("SELECT count(*) FROM docs").fetchone()[0], 0)
+        self.assertEqual(conn.execute("SELECT count(*) FROM paper_screenings").fetchone()[0], 1)
+        row = conn.execute("SELECT title,relevant,dim,data,scores,metadata FROM paper_screenings").fetchone()
+        self.assertEqual((row["title"], row["relevant"], row["dim"]), ("IrisMix μ", 0, 2))
+        self.assertEqual(struct.unpack("<2f", row["data"]), (1.0, 0.0))
+        self.assertEqual(len(json.loads(row["scores"])), 8)
+        self.assertEqual(json.loads(row["metadata"])["authors"][0]["name"], "A. Author")
+
+    def test_utf8_logging_survives_legacy_windows_pipe(self):
+        sink = io.BytesIO()
+        stream = io.TextIOWrapper(sink, encoding="cp1251", write_through=True)
+        with redirect_stdout(stream):
+            worker.log("μ in title")
+        self.assertIn(b"\\u03bc", sink.getvalue())
+        sink = io.BytesIO()
+        stream = io.TextIOWrapper(sink, encoding="cp1251", write_through=True)
+        with redirect_stdout(stream):
+            worker.utf8_console()
+            worker.log("μ in title")
+        self.assertIn("μ in title", sink.getvalue().decode("utf-8"))
+
     def test_classifier_thresholds_are_calibrated_and_model_specific(self):
         from experience import semantic_filter as sf
         data = json.loads(sf.DEFAULT_THRESHOLDS.read_text())
@@ -116,6 +161,75 @@ class AutonomousTest(unittest.TestCase):
             self.assertIsNone(row["relevant"])
             self.assertIn("saved", row["analysis"])
             self.assertEqual(row["due"], 0)
+            db.close()
+
+    def test_legacy_classification_stages_screening_without_deep_read(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "state.sqlite"
+            db = worker.open_state(path, "http://mac", "embeddinggemma")
+            with db:
+                db.execute("INSERT INTO queue(id,hf,seen,relevant,topics,scores,classifier_version,"
+                           "deep_done,analysis,delivered) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                           (PAPER["id"], worker.encoded(PAPER), "2026-01-02", 0, "[]",
+                            worker.encoded({topic: 0.3 for topic in worker.TOPICS}), "old-version", 1,
+                            '{"claims":[{"text":"saved"}]}', "confirmed"))
+            calls = []
+            def post(url, payload, **kwargs):
+                calls.append(url)
+                return {"embeddings": [[1.0, 0.0] for _ in payload["input"]]}
+            args = Namespace(limit=1, ollama="http://localhost:11434", classifier_model="embeddinggemma",
+                             classifier_batch=16)
+            self.assertEqual(worker.stage_screenings(db, args, post), 1)
+            row = db.execute("SELECT screening_pending,screening_vector,analysis,deep_done,delivered FROM queue").fetchone()
+            self.assertTrue(json.loads(row["screening_pending"])["screening_only"])
+            self.assertEqual(json.loads(row["screening_pending"])["metadata"]["id"], PAPER["id"])
+            self.assertEqual(json.loads(row["screening_vector"]), [1.0, 0.0])
+            self.assertIn("saved", row["analysis"])
+            self.assertEqual((row["deep_done"], row["delivered"]), (1, "confirmed"))
+            self.assertEqual(len(calls), 1)
+            db.close()
+            db = worker.open_state(path, "http://mac", "embeddinggemma")
+            self.assertIsNotNone(db.execute("SELECT screening_pending FROM queue").fetchone()[0])
+            self.assertEqual(worker.deliver(db, "http://mac", "token",
+                                            lambda *a, **k: (_ for _ in ()).throw(OSError("offline"))),
+                             (0, False))
+            self.assertIsNotNone(db.execute("SELECT screening_pending FROM queue").fetchone()[0])
+            with db:
+                db.execute("UPDATE queue SET screening_retry_at=0")
+            uploads = []
+            def acknowledge(url, payload, **kwargs):
+                uploads.append(payload)
+                return {"arxiv_id": payload["arxiv_id"]}
+            self.assertEqual(worker.deliver(db, "http://mac", "token", acknowledge), (1, True))
+            self.assertTrue(uploads[0]["screening_only"])
+            self.assertEqual(db.execute("SELECT screening_sent FROM queue").fetchone()[0], 1)
+            db.close()
+
+    def test_one_paper_embedding_error_does_not_stop_next_paper(self):
+        with TemporaryDirectory() as tmp:
+            db = worker.open_state(Path(tmp) / "state.sqlite", "http://mac", "embeddinggemma")
+            first = {**PAPER, "title": "Broken μ model"}
+            second = {**PAPER, "id": "2601.01235", "title": "Useful model"}
+            with db:
+                for paper in (first, second):
+                    db.execute("INSERT INTO queue(id,hf,seen,relevant,deep_done,topics) VALUES(?,?,?,?,?,?)",
+                               (paper["id"], worker.encoded(paper), "2026-01-02", 1, 1, "[]"))
+            args = Namespace(server="http://mac", ollama="http://localhost:11434", days=1,
+                             date=None, limit=2, embed_model="embeddinggemma", llm_model="qwen3.5:4b",
+                             max_passages=10, budget_minutes=5)
+            def embed(record, *args, **kwargs):
+                if record["title"].startswith("Broken"):
+                    raise UnicodeError("μ cannot encode")
+                return {"model": "embeddinggemma", "vector": [1.0, 0.0]}
+            with patch.object(worker, "discover", return_value=0), \
+                 patch.object(worker, "catalog_details", return_value=True), \
+                 patch.object(worker, "embedding", side_effect=embed):
+                errors, _ = worker.refresh(db, args, "token")
+            self.assertEqual(errors, 1)
+            rows = {r["id"]: r for r in db.execute("SELECT id,pending,due FROM queue")}
+            self.assertIsNone(rows[first["id"]]["pending"])
+            self.assertGreater(rows[first["id"]]["due"], 0)
+            self.assertIsNotNone(rows[second["id"]]["pending"])
             db.close()
 
     def test_full_text_falls_back_to_arxiv_html(self):
@@ -294,11 +408,12 @@ class AutonomousTest(unittest.TestCase):
                 queued = json.loads(db.execute("SELECT pending FROM queue").fetchone()[0])
                 self.assertEqual(queued["claims"][0]["embedding"],
                                  {"model": "embeddinggemma", "vector": [1.0, 0.0]})
-                self.assertEqual(worker.deliver(db, args.server, "token", post), (1, True))
-                self.assertEqual(uploads[0]["claims"][0]["embedding"]["model"], "embeddinggemma")
+                self.assertEqual(worker.deliver(db, args.server, "token", post), (2, True))
+                self.assertTrue(uploads[0]["screening_only"])
+                self.assertEqual(uploads[1]["claims"][0]["embedding"]["model"], "embeddinggemma")
                 worker.refresh(db, args, "token", post=post)
                 self.assertEqual(worker.deliver(db, args.server, "token", post), (0, None))
-            self.assertEqual(len(uploads), 1)
+            self.assertEqual(len(uploads), 2)
             db.close()
 
     def test_claims_survive_catalog_record_replacement_and_failure(self):

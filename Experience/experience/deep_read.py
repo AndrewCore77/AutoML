@@ -40,14 +40,14 @@ class _PaperHTML(HTMLParser):
 
 
 def read_full_text(identifier, get=request):
-    """Use the existing PWC reader, with arXiv's article HTML for missing editions."""
+    """Use PWC when available; fall back to arXiv for missing or stalled editions."""
     try:
         return read_markdown(identifier, get)
-    except HTTPError as exc:
-        if exc.code not in (404, 410):
-            raise
+    except (HTTPError, OSError, ValueError):
+        pass
     url = "https://arxiv.org/html/" + quote(base_id(identifier), safe="")
-    html = get(url, plain=True)
+    html = (get(url, plain=True, timeout=20, retries=1) if get is request
+            else get(url, plain=True))
     parser = _PaperHTML()
     parser.feed(html)
     text = "".join(parser.parts)
@@ -60,7 +60,10 @@ def read_markdown(identifier, get=request):
     base_id(identifier)
     url = f"{PWC}/research/papers/{quote(identifier, safe='')}/read"
     offset, version, pages = 0, None, []
+    started = time.monotonic()
     while True:
+        if time.monotonic() - started > 45:
+            raise TimeoutError("PWC full text exceeded its 45 second budget")
         query = {"offset": offset, "limit": 262144}
         if version:
             query["content_version"] = version

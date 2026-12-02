@@ -1,11 +1,12 @@
 from argparse import Namespace
 from datetime import date
 from pathlib import Path
+import sqlite3
 from tempfile import TemporaryDirectory
 import threading
 import time
 import unittest
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlparse
 from unittest.mock import patch
 
@@ -17,6 +18,57 @@ PAPER = {"id": "2601.01234", "title": "Example model", "summary": "A test abstra
 
 
 class SourcesTest(unittest.TestCase):
+    def test_sqlite_migration_preserves_classified_queue_and_analysis(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "old-state.sqlite"
+            old = sqlite3.connect(path)
+            old.executescript("""CREATE TABLE settings(k TEXT PRIMARY KEY,v TEXT NOT NULL);
+                CREATE TABLE queue(id TEXT PRIMARY KEY,hf TEXT NOT NULL,seen TEXT NOT NULL,
+                    due REAL NOT NULL DEFAULT 0,delivered TEXT,pending TEXT,
+                    retry_at REAL NOT NULL DEFAULT 0,relevant INTEGER,deep_done INTEGER,
+                    topics TEXT,scores TEXT,classifier_version TEXT,analysis TEXT);""")
+            from experience import semantic_filter as sf
+            version = sf.version("embeddinggemma", sf.thresholds())
+            old.executemany("INSERT INTO settings VALUES(?,?)", [
+                ("target", "http://mac"), ("relevance_policy", version), ("model", "embeddinggemma")])
+            old.execute("INSERT INTO queue VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (PAPER["id"], worker.encoded(PAPER), "2026-01-02", 9999999999,
+                         "confirmed", '{"arxiv_id":"2601.01234"}', 0, 1, 1, "[]",
+                         '{"deep learning":0.7}', version, '{"claims":[{"text":"saved"}]}'))
+            old.commit()
+            old.close()
+            db = worker.open_state(path, "http://mac", "embeddinggemma", version)
+            row = db.execute("SELECT relevant,deep_done,pending,analysis,delivered,screening_sent "
+                             "FROM queue").fetchone()
+            self.assertEqual((row["relevant"], row["deep_done"], row["screening_sent"]), (1, 1, 0))
+            self.assertIn("saved", row["analysis"])
+            self.assertIsNotNone(row["pending"])
+            self.assertEqual(row["delivered"], "confirmed")
+            db.close()
+
+    def test_pwc_requests_have_short_timeout_and_two_attempts(self):
+        attempts = []
+        def offline(request, timeout):
+            attempts.append(timeout)
+            raise URLError("PWC offline")
+        with patch.object(src, "urlopen", side_effect=offline), \
+             patch.object(src.time, "sleep"), patch.object(src.random, "random", return_value=0):
+            with self.assertRaises(OSError):
+                src.request(src.PWC + "/papers/2601.01234", timeout=60, retries=4)
+        self.assertEqual(attempts, [12, 12])
+
+    def test_transient_pwc_failure_falls_back_to_arxiv(self):
+        calls = []
+        def get(url, **kwargs):
+            calls.append(url)
+            if url.startswith(src.PWC):
+                raise OSError("PWC timeout")
+            return "<h2>Method</h2><p>" + "A reusable predictive method. " * 50 + "</p>"
+        text, source = deep_read.read_full_text(PAPER["id"], get)
+        self.assertIn("reusable predictive", text)
+        self.assertEqual(source, "https://arxiv.org/html/2601.01234")
+        self.assertEqual(len(calls), 2)
+
     def test_cohort_pagination_dedup_and_late_failure(self):
         page_1 = [{"paper": {"id": f"2601.{x:05d}"}} for x in range(50)]
         page_2 = [page_1[0], {"paper": PAPER}]
@@ -27,6 +79,19 @@ class SourcesTest(unittest.TestCase):
         self.assertEqual(len(src.daily_records("2026-01-01", get)), 51)
         with self.assertRaises(ValueError):
             src.daily_records("2026-01-01", lambda _: page_1)
+
+    def test_bad_hf_entry_does_not_block_another_article(self):
+        entries = [{"paper": {"id": "invalid", "title": "Bad"}},
+                   {"paper": {"id": "2601.01234", "title": "Good", "summary": "Useful"}}]
+        self.assertEqual([x["id"] for x in src.daily_records("2026-01-02", lambda _: entries)],
+                         ["2601.01234"])
+        with TemporaryDirectory() as tmp:
+            db = worker.open_state(Path(tmp) / "state.sqlite", "test", None)
+            invalid = {"id": "2601.01235", "title": "\ud800"}
+            with patch.object(worker, "daily_records", return_value=[invalid, entries[1]["paper"]]):
+                self.assertEqual(worker.discover(db, date(2026, 1, 2), 1, date(2026, 1, 2)), 1)
+            self.assertEqual(db.execute("SELECT id FROM queue").fetchone()[0], "2601.01234")
+            db.close()
 
     def test_catalog_with_two_evaluation_pages(self):
         record = src.paper_record(PAPER)
@@ -113,6 +178,28 @@ class SourcesTest(unittest.TestCase):
                 return {"arxiv_id": record["arxiv_id"]}
             self.assertEqual(worker.deliver(db, "test", "token", ok), (1, True))
             self.assertEqual(worker.deliver(db, "test", "token", ok), (0, None))
+            db.close()
+
+    def test_old_mac_without_screening_route_still_receives_deep_package(self):
+        with TemporaryDirectory() as tmp:
+            db = worker.open_state(Path(tmp) / "state.sqlite", "test", None)
+            packet = worker.encoded(src.paper_record(PAPER))
+            screening = worker.encoded({"arxiv_id": PAPER["id"], "screening_only": True})
+            with db:
+                db.execute("INSERT INTO queue(id,hf,seen,relevant,pending,screening_pending) "
+                           "VALUES(?,?,?,?,?,?)", (PAPER["id"], "{}", "2026-01-02", 1, packet, screening))
+            calls = []
+            def post(url, payload, **kwargs):
+                calls.append(url)
+                if url.endswith("/v1/screenings"):
+                    raise HTTPError(url, 404, "old server", {}, None)
+                return {"arxiv_id": payload["arxiv_id"]}
+            self.assertEqual(worker.deliver(db, "test", "token", post), (1, True))
+            self.assertEqual(calls, ["test/v1/screenings", "test/v1/ingest"])
+            row = db.execute("SELECT pending,screening_pending,screening_retry_at FROM queue").fetchone()
+            self.assertIsNone(row["pending"])
+            self.assertIsNotNone(row["screening_pending"])
+            self.assertGreater(row["screening_retry_at"], time.time())
             db.close()
 
     def test_delivery_thread_recovers_without_indexer_restart(self):
