@@ -37,6 +37,27 @@ class SourcesTest(unittest.TestCase):
             self.assertEqual(db.execute("SELECT id FROM queue").fetchone()[0], PAPER["id"])
             db.close()
 
+    def test_existing_screening_columns_do_not_block_old_ingest_delivery(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "state.sqlite"
+            db = worker.open_state(path, "http://mac", "embeddinggemma")
+            with db:
+                db.execute("ALTER TABLE queue ADD COLUMN screening_pending TEXT")
+                db.execute("ALTER TABLE queue ADD COLUMN screening_sent INTEGER DEFAULT 0")
+                db.execute("INSERT INTO queue(id,hf,seen,relevant,pending,screening_pending) VALUES(?,?,?,?,?,?)",
+                           (PAPER["id"], worker.encoded(PAPER), "2026-01-02", 1,
+                            worker.encoded(src.paper_record(PAPER)), '{"obsolete":true}'))
+            db.close()
+            db = worker.open_state(path, "http://mac", "embeddinggemma")
+            urls = []
+            def post(url, record, **kwargs):
+                urls.append(url)
+                return {"arxiv_id": record["arxiv_id"]}
+            self.assertEqual(worker.deliver(db, "http://mac", "token", post), (1, True))
+            self.assertEqual(urls, ["http://mac/v1/ingest"])
+            self.assertIsNone(db.execute("SELECT pending FROM queue").fetchone()[0])
+            db.close()
+
     def test_cohort_pagination_dedup_and_late_failure(self):
         page_1 = [{"paper": {"id": f"2601.{x:05d}"}} for x in range(50)]
         page_2 = [page_1[0], {"paper": PAPER}]
