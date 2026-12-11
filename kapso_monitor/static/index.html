@@ -1,0 +1,12 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Kapso · Монитор исследований</title><link rel="stylesheet" href="/monitor.css">
+<header><div class="brand"><b class="logo">K</b> Kapso <span>/</span> Монитор исследований</div><div id="connection" role="status">Подключение…</div></header>
+<main><section class="intro"><div><div class="eyebrow">КАМПАНИЯ</div><h1 id="name">Ожидание данных</h1></div><div class="stage"><small id="state">Состояние</small><strong id="phase">—</strong><small id="timer"></small></div></section>
+<div id="warnings" role="status"></div>
+<div class="metrics"><article><small>Эксперименты</small><b id="count">—</b><label>записано в истории</label></article><article><small>Лучший score</small><b id="best">—</b><label id="direction">по оценкам Kapso</label></article><article><small>Токены LLM</small><b id="tokens">—</b><label id="usage"></label></article><article><small>Стоимость LLM</small><b id="cost">—</b><label id="coverage"></label></article></div>
+<div class="grid"><section><div class="heading"><h2>Граф гипотез</h2><small>Выберите узел</small></div><div class="viewport" id="graph"></div><details id="detail"><summary id="selected">Гипотеза</summary><pre id="idea"></pre></details></section>
+<section><div class="heading"><h2>Качество моделей</h2><select id="metric" aria-label="Метрика"></select></div><div id="chart"></div></section>
+<section><h2>Время по этапам</h2><small>Доля от суммы записанных длительностей</small><div id="phases"></div><small id="knowledge"></small></section>
+<section><h2>Ресурсы компьютера</h2><small id="host"></small><div id="hardware"></div></section></div>
+<section class="wide"><details><summary>Вызовы LLM по сессиям агентов</summary><div class="scroll"><table><thead><tr><th>Завершение</th><th>Этап</th><th>Модель</th><th>Вход</th><th>Выход</th><th>USD</th></tr></thead><tbody id="calls"></tbody></table></div></details></section>
+<section class="wide"><div class="heading"><h2>История экспериментов</h2><small>Последние сверху</small></div><div class="scroll"><table><thead><tr><th>Узел</th><th>Гипотеза</th><th>Статус</th><th>Score</th><th>Время</th></tr></thead><tbody id="history"></tbody></table></div></section>
+<div class="grid"><section><h2>События кампании</h2><ul id="events"></ul></section><section><h2>Ошибки</h2><ul id="errors"></ul></section></div></main><script src="/monitor.js"></script></html>
