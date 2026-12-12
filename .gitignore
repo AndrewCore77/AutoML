@@ -283,3 +283,18 @@ examples/*/campaign/
 
 # Retrieval-eval results (benchmarks/kg_retrieval/README.md)
 benchmarks/kg_retrieval/results/
+
+# Private Honor workspaces, credentials and local monitoring artifacts
+/.venv-kapso/
+/context_test.json
+/output/pdf/
+.ssh/
+*.sock
+*.pem
+*.key
+.env.local
+.kapso/monitor-jobs/
+monitor.jsonl
+/kapso-churn/
+/kapso-remote/
+/honor_bridge/check.py

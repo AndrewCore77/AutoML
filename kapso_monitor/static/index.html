@@ -6,7 +6,24 @@
 <div class="grid"><section><div class="heading"><h2>Граф гипотез</h2><small>Выберите узел</small></div><div class="viewport" id="graph"></div><details id="detail"><summary id="selected">Гипотеза</summary><pre id="idea"></pre></details></section>
 <section><div class="heading"><h2>Качество моделей</h2><select id="metric" aria-label="Метрика"></select></div><div id="chart"></div></section>
 <section><h2>Время по этапам</h2><small>Доля от суммы записанных длительностей</small><div id="phases"></div><small id="knowledge"></small></section>
-<section><h2>Ресурсы компьютера</h2><small id="host"></small><div id="hardware"></div></section></div>
+<section><h2>Ресурсы Mac · локальная машина</h2><small id="host"></small><div id="hardware"></div></section></div>
+<div id="remote" hidden>
+<div class="grid">
+<section><div class="heading"><h2>Honor</h2><small id="link"></small></div>
+<small id="remoteHost"></small><div id="remoteBars"></div><small id="models"></small></section>
+<section><div class="heading"><h2>Нагрузка Honor</h2><small id="range"></small></div>
+<div id="trend"></div><small class="legend"><span>CPU</span><span>RAM</span><span>GPU</span> · последние 60 замеров</small></section>
+</div>
+<section class="wide audit" id="audit">
+<div class="heading"><div><h2>Разбор эксперимента</h2><small id="jobKey"></small></div>
+<select id="job" aria-label="Эксперимент"></select></div>
+<div class="tabs" id="tabs"></div><small id="origin"></small><div id="artifacts"></div>
+</section>
+<section class="wide audit"><div class="heading"><h2>Журнал экспериментов</h2>
+<select id="filter" aria-label="События"><option value="all">Все попытки</option><option value="one">Выбранная попытка</option></select></div>
+<small>Местное время браузера · выберите номер, чтобы открыть подробности</small>
+<div class="scroll"><table><thead><tr><th>Время</th><th>Узел</th><th>Источник</th><th>Событие</th></tr></thead><tbody id="journal"></tbody></table></div>
+</section></div>
 <section class="wide"><details><summary>Вызовы LLM по сессиям агентов</summary><div class="scroll"><table><thead><tr><th>Завершение</th><th>Этап</th><th>Модель</th><th>Вход</th><th>Выход</th><th>USD</th></tr></thead><tbody id="calls"></tbody></table></div></details></section>
 <section class="wide"><div class="heading"><h2>История экспериментов</h2><small>Последние сверху</small></div><div class="scroll"><table><thead><tr><th>Узел</th><th>Гипотеза</th><th>Статус</th><th>Score</th><th>Время</th></tr></thead><tbody id="history"></tbody></table></div></section>
 <div class="grid"><section><h2>События кампании</h2><ul id="events"></ul></section><section><h2>Ошибки</h2><ul id="errors"></ul></section></div></main><script src="/monitor.js"></script></html>
